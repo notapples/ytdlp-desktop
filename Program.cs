@@ -5,7 +5,7 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
-        ApplicationConfiguration.Initialize();
-        Application.Run(new MainWindow());
+        var app = new System.Windows.Application();
+        app.Run(new MainWindow());
     }
 }

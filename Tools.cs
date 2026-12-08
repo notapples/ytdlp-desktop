@@ -1,107 +1,219 @@
 using System.Diagnostics;
-using System.IO.Compression;
-using System.Security.Cryptography;
+using System.IO;
 using System.Text;
 
 namespace YtDlpDesktop;
 
 internal static class Tools
 {
-    private const string YtDlpRelease = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/";
-    private const string DenoRelease = "https://github.com/denoland/deno/releases/latest/download/";
-    private const string FfmpegRelease = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromMinutes(10) };
-    private static readonly string DirectoryPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "YtDlpDesktop", "tools");
+    internal static readonly string DataDirectory = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YtDlpDesktop");
+    private static readonly string LegacyDirectory = Path.Combine(DataDirectory, "tools");
+    private static readonly Dictionary<string, string> Linked = new(StringComparer.OrdinalIgnoreCase);
+    internal static readonly EngineChoice[] Engines =
+    [
+        new(DownloadEngine.Video, "yt-dlp"), new(DownloadEngine.Music, "spotDL"), new(DownloadEngine.Gallery, "gallery-dl")
+    ];
+    internal static readonly string[] CompanionNames = ["ffmpeg", "ffprobe", "deno"];
+    internal static readonly string[] ToolNames = [.. Engines.Select(engine => engine.Label), .. CompanionNames];
 
-    internal static string YtDlp => Path.Combine(DirectoryPath, "yt-dlp.exe");
-    private static string Deno => Path.Combine(DirectoryPath, "deno.exe");
-    private static string Ffmpeg => Path.Combine(DirectoryPath, "ffmpeg.exe");
-    private static string Ffprobe => Path.Combine(DirectoryPath, "ffprobe.exe");
-    internal static bool Ready => File.Exists(YtDlp) && File.Exists(Deno)
-        && File.Exists(Ffmpeg) && File.Exists(Ffprobe);
+    internal static string Label(DownloadEngine engine) => Engines[(int)engine].Label;
+    internal static string? Executable(DownloadEngine engine) => Executable(Label(engine));
+    internal static bool IsReady(DownloadEngine engine) => Executable(engine) is not null;
+    internal static void Link(string name, string path) => Linked[name] = path;
+    internal static void Unlink(string name) => Linked.Remove(name);
+    internal static bool IsLinked(string name) => Linked.ContainsKey(name);
+    internal static Dictionary<string, string> LinkedPaths() => new(Linked, StringComparer.OrdinalIgnoreCase);
 
-    internal static async Task SetUpAsync(Action<string> report, CancellationToken token)
+    internal static void LoadLinks(Dictionary<string, string>? paths)
     {
-        Directory.CreateDirectory(DirectoryPath);
-        string staging = Directory.CreateTempSubdirectory("ytdlp-desktop-").FullName;
-        try
+        Linked.Clear();
+        if (paths is null)
+            return;
+        foreach (var pair in paths)
+            if (ToolNames.Contains(pair.Key, StringComparer.OrdinalIgnoreCase)
+                && pair.Value is string path && Path.IsPathFullyQualified(path))
+                Linked[pair.Key] = path;
+    }
+
+    internal static string? Executable(string name)
+    {
+        if (Linked.TryGetValue(name, out string? path) && File.Exists(path))
+            return path;
+        string filename = name.ToLowerInvariant() + ".exe";
+        string[] search = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? [];
+        foreach (string entry in new[] { AppContext.BaseDirectory }.Concat(search).Append(LegacyDirectory))
         {
-            if (!File.Exists(Deno))
-            {
-                const string archive = "deno-x86_64-pc-windows-msvc.zip";
-                report("Downloading Deno.");
-                string zip = await DownloadAsync(DenoRelease + archive, DenoRelease + archive + ".sha256sum",
-                    staging, token);
-                await ExtractAsync(zip, staging, ["deno.exe"], token);
-                File.Move(Path.Combine(staging, "deno.exe"), Deno, overwrite: true);
-            }
-
-            if (!File.Exists(Ffmpeg) || !File.Exists(Ffprobe))
-            {
-                report("Downloading FFmpeg.");
-                string zip = await DownloadAsync(FfmpegRelease, FfmpegRelease + ".sha256", staging, token);
-                await ExtractAsync(zip, staging, ["ffmpeg.exe", "ffprobe.exe"], token);
-                File.Move(Path.Combine(staging, "ffmpeg.exe"), Ffmpeg, overwrite: true);
-                File.Move(Path.Combine(staging, "ffprobe.exe"), Ffprobe, overwrite: true);
-            }
-
-            report("Downloading yt-dlp.");
-            string downloader = await DownloadAsync(YtDlpRelease + "yt-dlp.exe", YtDlpRelease + "SHA2-256SUMS",
-                staging, token);
-            File.Move(downloader, YtDlp, overwrite: true);
+            string directory = Environment.ExpandEnvironmentVariables(entry.Trim().Trim('"'));
+            if (!Path.IsPathFullyQualified(directory))
+                continue;
+            string candidate = Path.Combine(directory, filename);
+            if (File.Exists(candidate))
+                return candidate;
         }
-        finally
+        return null;
+    }
+
+    internal static async Task<int> DownloadMediaAsync(Uri url, DownloadOptions options,
+        Action<string> report, CancellationToken token)
+    {
+        var start = CreateEngineProcess(options.Engine, options.Folder);
+        switch (options.Engine)
         {
-            try { Directory.Delete(staging, recursive: true); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            case DownloadEngine.Music:
+                start.ArgumentList.Add("download");
+                AddOption(start, "--format", options.Container!);
+                if (Executable("ffmpeg") is string ffmpeg)
+                    AddOption(start, "--ffmpeg", ffmpeg);
+                AddOption(start, "--output", "{artists} - {title}.{output-ext}");
+                if (options.AudioQuality is string bitrate)
+                    AddOption(start, "--bitrate", bitrate + "k");
+                if (options.Provider is string provider)
+                    AddOption(start, "--audio", provider);
+                if (options.Lyrics)
+                {
+                    AddOption(start, "--lyrics", "synced");
+                    start.ArgumentList.Add("--generate-lrc");
+                }
+                break;
+            case DownloadEngine.Gallery:
+                AddOption(start, "--destination", options.Folder);
+                start.ArgumentList.Add("--windows-filenames");
+                start.ArgumentList.Add("--no-colors");
+                start.ArgumentList.Add("--no-input");
+                if (options.GalleryRange is string range)
+                    AddOption(start, "--range", range);
+                if (options.Metadata)
+                    start.ArgumentList.Add("--write-metadata");
+                break;
+            default:
+                AddVideoArguments(start, options);
+                break;
+        }
+        start.ArgumentList.Add("--");
+        start.ArgumentList.Add(url.AbsoluteUri);
+        return await RunAsync(start, report, token);
+    }
+
+    internal static Task<int> RunEngineAsync(DownloadEngine engine, string folder, IEnumerable<string> arguments,
+        string? input, Action<string> report, CancellationToken token)
+    {
+        var start = CreateEngineProcess(engine, folder);
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        return RunAsync(start, report, token, input);
+    }
+
+    internal static async Task CheckCompanionsAsync(string folder, Action<string> report, CancellationToken token)
+    {
+        foreach (string name in CompanionNames)
+        {
+            if (Executable(name) is not string path)
+            {
+                report($"{name}: not found. Use Tool paths to locate it.");
+                continue;
+            }
+            var start = CreateProcess(path, folder);
+            start.ArgumentList.Add(name == "deno" ? "--version" : "-version");
+            int firstLine = 0;
+            int code = await RunAsync(start, line =>
+            {
+                if (Interlocked.Exchange(ref firstLine, 1) == 0)
+                    report(line);
+            }, token);
+            if (code != 0)
+                report($"{name} exited with code {code}.");
         }
     }
 
-    internal static async Task<int> DownloadMediaAsync(Uri url, string folder, int? height,
-        bool audio, bool playlist, Action<string> report, CancellationToken token)
+    private static ProcessStartInfo CreateEngineProcess(DownloadEngine engine, string folder) =>
+        CreateProcess(Executable(engine) ?? throw new FileNotFoundException(
+            $"Locate {Label(engine)} in Tool paths before running it."), folder);
+
+    private static ProcessStartInfo CreateProcess(string executable, string folder)
     {
-        var start = new ProcessStartInfo(YtDlp)
+        var start = new ProcessStartInfo(executable)
         {
             WorkingDirectory = folder,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            RedirectStandardInput = true,
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8
         };
+        var directories = CompanionNames.Select(Executable).OfType<string>().Select(Path.GetDirectoryName)
+            .Where(directory => directory is not null).Distinct(StringComparer.OrdinalIgnoreCase);
+        start.Environment["PATH"] = string.Join(Path.PathSeparator, directories.Append(start.Environment["PATH"]));
+        start.Environment["PYTHONIOENCODING"] = "UTF-8";
+        start.Environment["NO_COLOR"] = "1";
+        return start;
+    }
+
+    private static void AddVideoArguments(ProcessStartInfo start, DownloadOptions options)
+    {
         string[] arguments =
         [
             "--ignore-config", "--no-cache-dir", "--no-colors", "--encoding", "utf-8",
-            "--newline", "--progress-delta", "0.4", "--windows-filenames", "--trim-filenames", "160",
-            "--ffmpeg-location", DirectoryPath, "--js-runtimes", $"deno:{Deno}",
+            "--newline", "--progress", "--no-quiet", "--progress-delta", "0.4",
+            "--windows-filenames", "--trim-filenames", "160", "--paths", options.Folder,
             "--output", "%(title)s [%(id)s].%(ext)s",
             "--progress-template", "download:DESKTOP_PROGRESS|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
-            playlist ? "--yes-playlist" : "--no-playlist"
+            "--print", "before_dl:DESKTOP_TITLE|%(title)j",
+            "--print", "after_move:DESKTOP_FILE|%(filepath)j",
+            "--no-simulate", options.Playlist ? "--yes-playlist" : "--no-playlist"
         ];
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
 
-        if (audio)
+        if (Executable("ffmpeg") is string ffmpeg && Executable("ffprobe") is string ffprobe
+            && string.Equals(Path.GetDirectoryName(ffmpeg), Path.GetDirectoryName(ffprobe), StringComparison.OrdinalIgnoreCase))
+            AddOption(start, "--ffmpeg-location", Path.GetDirectoryName(ffmpeg)!);
+        if (Executable("deno") is string deno)
+            AddOption(start, "--js-runtimes", $"deno:{deno}");
+
+        if (options.Audio)
         {
             start.ArgumentList.Add("--extract-audio");
-            start.ArgumentList.Add("--audio-format");
-            start.ArgumentList.Add("mp3");
-            start.ArgumentList.Add("--audio-quality");
-            start.ArgumentList.Add("0");
+            AddOption(start, "--audio-format", options.Container!);
+            AddOption(start, "--audio-quality", options.AudioQuality is string bitrate ? bitrate + "K" : "0");
         }
-        else if (height is int maxHeight)
+        else
         {
-            start.ArgumentList.Add("--format");
-            start.ArgumentList.Add($"bv[height<={maxHeight}]+ba/b[height<={maxHeight}]");
+            string height = options.Height is string maxHeight ? $"[height<={maxHeight}]" : "";
+            if (options.Container == "webm")
+                AddOption(start, "--format", $"bv[ext=webm]{height}+ba[ext=webm]/b[ext=webm]{height}");
+            else if (height.Length > 0)
+                AddOption(start, "--format", $"bv{height}+ba/b{height}");
+            if (options.Container is string container)
+            {
+                AddOption(start, "--merge-output-format", container);
+                AddOption(start, "--remux-video", container);
+                if (container == "mp4")
+                    AddOption(start, "--format-sort", "vcodec:h264,acodec:aac");
+            }
         }
+        if (options.PlaylistItems is string items)
+            AddOption(start, "--playlist-items", items);
+        if (options.Captions)
+        {
+            start.ArgumentList.Add("--write-subs");
+            start.ArgumentList.Add("--write-auto-subs");
+            AddOption(start, "--sub-langs", options.Languages);
+            AddOption(start, "--convert-subs", "srt");
+        }
+        if (options.Thumbnail)
+            start.ArgumentList.Add("--write-thumbnail");
+        if (options.Cover)
+            start.ArgumentList.Add("--embed-thumbnail");
+        if (options.Metadata)
+            start.ArgumentList.Add("--embed-metadata");
+    }
 
-        start.ArgumentList.Add("--");
-        start.ArgumentList.Add(url.AbsoluteUri);
-
+    private static async Task<int> RunAsync(ProcessStartInfo start, Action<string> report, CancellationToken token,
+        string? input = null)
+    {
         using var process = new Process { StartInfo = start };
         process.OutputDataReceived += (_, entry) => { if (entry.Data is string line) report(line); };
         process.ErrorDataReceived += (_, entry) => { if (entry.Data is string line) report(line); };
@@ -115,52 +227,27 @@ internal static class Tools
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception exception) { report(exception.Message); }
         });
+        try
+        {
+            if (!string.IsNullOrEmpty(input))
+                await process.StandardInput.WriteLineAsync(input.AsMemory(), token);
+            await process.StandardInput.FlushAsync(token);
+        }
+        catch (IOException) { }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        finally
+        {
+            try { process.StandardInput.Close(); }
+            catch (IOException) { }
+        }
         await process.WaitForExitAsync();
         token.ThrowIfCancellationRequested();
         return process.ExitCode;
     }
 
-    private static async Task<string> DownloadAsync(string url, string checksumsUrl, string staging,
-        CancellationToken token)
+    private static void AddOption(ProcessStartInfo start, string option, string value)
     {
-        string name = Path.GetFileName(new Uri(url).AbsolutePath);
-        string path = Path.Combine(staging, name);
-        string checksums = await Http.GetStringAsync(checksumsUrl, token);
-        string? expected = null;
-        foreach (string line in checksums.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-        {
-            string[] fields = line.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length == 1 || (fields.Length > 1 && fields[1].TrimStart('*') == name))
-            {
-                expected = fields[0];
-                break;
-            }
-        }
-        if (expected?.Length != 64 || !expected.All(Uri.IsHexDigit))
-            throw new IOException($"No SHA-256 checksum was found for {name}.");
-
-        using var response = await Http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
-        response.EnsureSuccessStatusCode();
-        await using (var output = File.Create(path))
-            await response.Content.CopyToAsync(output, token);
-        await using var file = File.OpenRead(path);
-        string actual = Convert.ToHexString(await SHA256.HashDataAsync(file, token));
-        if (!actual.Equals(expected, StringComparison.OrdinalIgnoreCase))
-            throw new IOException($"The checksum for {name} did not match. Try setup again.");
-        return path;
-    }
-
-    private static async Task ExtractAsync(string archive, string staging, string[] names,
-        CancellationToken token)
-    {
-        using var zip = ZipFile.OpenRead(archive);
-        foreach (string name in names)
-        {
-            var entry = zip.Entries.SingleOrDefault(item => item.Name == name)
-                ?? throw new IOException($"The archive is missing {name}.");
-            await using var source = entry.Open();
-            await using var target = File.Create(Path.Combine(staging, name));
-            await source.CopyToAsync(target, token);
-        }
+        start.ArgumentList.Add(option);
+        start.ArgumentList.Add(value);
     }
 }

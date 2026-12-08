@@ -1,32 +1,42 @@
 # yt-dlp Desktop
 
-A Windows app for downloading video or MP3 audio with [yt-dlp](https://github.com/yt-dlp/yt-dlp). Each copy runs on the computer that opens it. There is no hosted downloader or account to create.
+A Windows dashboard for yt-dlp, spotDL, and gallery-dl. Each copy runs on the computer that opens it.
 
-## Start here
+## Get started
 
-1. Open [Releases](../../releases) and download **YtDlpDesktop-win-x64.zip**.
-2. Extract the ZIP, then double-click **YtDlpDesktop.exe**.
-3. Click **Set up tools** once. The app downloads yt-dlp, FFmpeg, and Deno for your Windows account.
-4. Paste a media link, select a format and save folder, then click **Download**.
-5. Click **Open folder** to find the file.
+1. Download **YtDlpDesktop-win-x64.zip** from [Releases](../../releases).
+2. Extract the ZIP and double-click **YtDlpDesktop.exe** on 64-bit Windows 10 or 11.
+3. Choose an engine you already have installed. **Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to any missing executable. Portable tools beside the app and tools on PATH are detected automatically.
+4. Choose your format, quality, and save folder. Paste one link per line and click **Add to queue**. You can switch engines and add links with different options before starting.
+5. Click **Start queue**. A failed job stays visible so you can read its activity or retry it. **Stop** stops the active job and leaves the remaining jobs queued. **Show file** reveals the output or opens its folder.
 
-The release is for 64-bit Windows 10 or 11. Use it for media you own or have permission to download.
+Use the app for media you own or have permission to download.
 
-- **Best available video** lets yt-dlp choose the highest-quality available video and audio. The file extension depends on the source.
-- **Up to 1080p** and **Up to 720p** cap the video resolution. **MP3** extracts audio.
-- **Download playlist when linked** controls what happens when a video link also includes a playlist. A playlist-only link can still download the playlist.
-- **Cancel** stops the current job. yt-dlp may leave partial files in the destination so a retry can resume.
-- **Update yt-dlp** refreshes the downloader. If a site stops working, update and retry. The activity log shows errors reported by yt-dlp.
+| Engine | Download options |
+| --- | --- |
+| **yt-dlp** | Best available video, MP4, WebM, or MKV with resolution caps from 4K to 144p. Audio-only MP3, M4A, Opus, FLAC, or WAV. Playlist ranges, captions, thumbnail files, cover art in supported formats, and embedded metadata. |
+| **spotDL** | Spotify track, album, artist, or playlist links. MP3, M4A, Opus, FLAC, WAV, or Ogg Vorbis. Audio provider, bitrate, cover art, metadata, and optional synced lyrics. |
+| **gallery-dl** | Supported image gallery links with optional file ranges and separate JSON metadata. |
 
-The app saves its tools under `%LOCALAPPDATA%\YtDlpDesktop\tools` and verifies the publishers' SHA-256 checksums during setup. Setup connects to GitHub and [Gyan's FFmpeg builds](https://www.gyan.dev/ffmpeg/builds/). yt-dlp connects to the media provider to fetch the media. The app has no telemetry or server of its own.
+For playlists, turn on **Include linked playlists** and enter `5:` to start at item 5 or `1,3,5:8` to select specific items. A playlist-only link can still download a playlist. Resolutions depend on the source. spotDL reads Spotify metadata and matches recordings from its audio providers. Selecting a higher bitrate or a lossless output cannot add quality that the source lacks.
+
+## Advanced options
+
+Choose **Advanced options** to run arguments from the installed version of yt-dlp, spotDL, or gallery-dl. **Engine help** shows that version's options. Enter the operation, switches, values, and links one argument per line. A value containing spaces stays on one line without surrounding quotes. Optional standard input is sent once and closed. The engine runs in the selected save folder and can read or change files according to the arguments you give it.
+
+**Check companion tools** reports FFmpeg, FFprobe, and Deno versions. FFmpeg and FFprobe support merging and audio extraction. Deno is available to the engines that use it. For yt-dlp, keep FFmpeg and FFprobe in the same folder when possible.
+
+Tool paths and preferences are saved under `%LOCALAPPDATA%\YtDlpDesktop`. The queue stays in memory while the app is open. Downloads and lookups connect directly to the providers used by each engine.
+
+Upstream downloads: [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases), [spotDL](https://github.com/spotDL/spotify-downloader/releases), [gallery-dl](https://codeberg.org/mikf/gallery-dl/releases), [FFmpeg and FFprobe](https://ffmpeg.org/download.html), [Deno](https://github.com/denoland/deno/releases).
 
 ## Build from source
 
-Install the .NET 10 SDK on Windows. Run from the repository root:
+Install the .NET 10 SDK on Windows. Run from the repository root.
 
 ```powershell
 dotnet run
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish
 ```
 
-The **Windows build** workflow builds a ZIP on pushes to the default branch. To publish a release from GitHub, select **Actions → Windows build → Run workflow**, then enter a new version tag such as `v0.1.0`. Pushing a version tag also publishes a release.
+The **Windows build** workflow builds a ZIP on pushes to the default branch. To publish a release from GitHub, select **Actions → Windows build → Run workflow**, then enter a new version tag such as `v0.2.0`. Pushing a version tag also publishes a release.
