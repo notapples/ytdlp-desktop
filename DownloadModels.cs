@@ -74,6 +74,7 @@ internal sealed record DesktopSettings(string Folder, int Format, int Quality, b
     public bool Cover { get; init; }
     public bool Lyrics { get; init; }
     public bool GalleryMetadata { get; init; }
+    public bool CheckUpdatesOnStartup { get; init; }
     public string? PlaylistItems { get; init; }
     public string? GalleryRange { get; init; }
     public Dictionary<DownloadEngine, FormatPreference>? Profiles { get; init; }

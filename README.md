@@ -12,6 +12,10 @@ A Windows dashboard for yt-dlp, spotDL, and gallery-dl. Each copy runs on the co
 
 **Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to a missing executable, or keep it on PATH or beside the app.
 
+## Update the app
+
+Click **Check for updates** to look up the latest public GitHub release. If a newer Windows build is available, click **Install and restart**. The app checks the ZIP against the release's SHA-256 digest and verifies the version of the executable before replacing it. You can enable **Check for updates when the app opens** to get an **Update available** indicator on startup. Installation always starts from your click. Finish or remove pending downloads before restarting. The updater uses the existing application folder and your saved settings and tool paths.
+
 Use the app for media you own or have permission to download.
 
 | Engine | Download options |
@@ -47,4 +51,4 @@ dotnet run
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish
 ```
 
-The **Windows build** workflow builds a ZIP on pushes to the default branch. To publish a release from GitHub, select **Actions → Windows build → Run workflow**, then enter a new version tag such as `v0.4.0`. Pushing a version tag also publishes a release.
+The **Windows build** workflow builds a ZIP on pushes to the default branch. To publish a release from GitHub, select **Actions → Windows build → Run workflow**, then enter a new version tag such as `v0.5.0`. Pushing a version tag also publishes a release.

@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using System.Net.Http;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -58,6 +59,7 @@ internal sealed class MainWindow : Form
     private readonly Button clear = Ui.Button("Clear completed");
     private readonly Button tools = Ui.Button("Tool paths");
     private readonly Button advanced = Ui.Button("Advanced");
+    private readonly Button updates = Ui.Button("Check for updates");
     private readonly DataGridView queue = new();
     private readonly List<DownloadJob> jobs = [];
     private readonly Dictionary<DownloadEngine, FormatPreference> profiles;
@@ -71,6 +73,8 @@ internal sealed class MainWindow : Form
     private int runningRow = -1;
     private bool updatingControls;
     private bool closeRequested;
+    private AppRelease? availableUpdate;
+    private readonly CancellationTokenSource updateCheck = new();
 
     internal MainWindow()
     {
@@ -173,9 +177,15 @@ internal sealed class MainWindow : Form
             using var dialog = new EngineWindow(currentEngine, folder.Text);
             dialog.ShowDialog(this);
         };
+        updates.Click += (_, _) => OpenUpdates();
         outputTimer.Tick += (_, _) => DrainOutput();
-        Disposed += (_, _) => outputTimer.Dispose();
-        Shown += (_, _) => links.Focus();
+        Disposed += (_, _) => { outputTimer.Dispose(); updateCheck.Cancel(); updateCheck.Dispose(); };
+        Shown += async (_, _) =>
+        {
+            links.Focus();
+            if (settings.CheckUpdatesOnStartup)
+                await CheckUpdatesOnStartupAsync(updateCheck.Token);
+        };
         UpdateInput();
     }
 
@@ -189,10 +199,37 @@ internal sealed class MainWindow : Form
         heading.Margin = new Padding(0, 0, 0, 7);
         heading.Anchor = AnchorStyles.Left | AnchorStyles.Top;
         bar.Controls.Add(heading, 0, 0);
-        var actions = Ui.Row(advanced, tools);
+        var actions = Ui.Row(updates, advanced, tools);
         actions.Anchor = AnchorStyles.Right | AnchorStyles.Top;
         bar.Controls.Add(actions, 1, 0);
         return bar;
+    }
+
+    private void OpenUpdates()
+    {
+        bool pending = jobs.Any(job => job.State is JobState.Queued or JobState.Stopped)
+            || !string.IsNullOrWhiteSpace(links.Text);
+        using var dialog = new UpdateWindow(settings.CheckUpdatesOnStartup, availableUpdate, pending);
+        dialog.ShowDialog(this);
+        if (settings.CheckUpdatesOnStartup != dialog.AutomaticChecks)
+        {
+            settings = settings with { CheckUpdatesOnStartup = dialog.AutomaticChecks };
+            SaveSettings();
+        }
+        if (dialog.Restarting)
+            Close();
+    }
+
+    private async Task CheckUpdatesOnStartupAsync(CancellationToken token)
+    {
+        try
+        {
+            availableUpdate = await AppUpdate.CheckAsync(token);
+            if (!token.IsCancellationRequested && availableUpdate is not null)
+                updates.Text = "Update available";
+        }
+        catch (Exception error) when (error is HttpRequestException or IOException or JsonException
+            or OperationCanceledException or InvalidOperationException) { }
     }
 
     private Control LinkCard()
@@ -677,7 +714,7 @@ internal sealed class MainWindow : Form
         bool hasInput = links.TextLength > 0;
         download.Enabled = idle && hasInput;
         add.Enabled = hasInput;
-        tools.Enabled = advanced.Enabled = idle;
+        tools.Enabled = advanced.Enabled = updates.Enabled = idle;
         start.Enabled = idle && jobs.Any(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine));
         stop.Enabled = !idle && operation?.IsCancellationRequested == false;
         if (Selected is DownloadJob selected)
