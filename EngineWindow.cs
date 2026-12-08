@@ -1,112 +1,93 @@
 using System.ComponentModel;
-using System.IO;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
 
 namespace YtDlpDesktop;
 
-internal sealed class EngineWindow : Window
+internal sealed class EngineWindow : Form
 {
-    private readonly ComboBox engines = new();
-    private readonly TextBox arguments = MultiLine(106);
-    private readonly TextBox input = MultiLine(62);
-    private readonly TextBox output = MultiLine(140);
-    private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button run = new() { Content = "_Run" };
-    private readonly Button help = new() { Content = "Engine _help" };
-    private readonly Button check = new() { Content = "Check companion tools" };
-    private readonly Button stop = new() { Content = "_Stop" };
+    private readonly ComboBox engines = Ui.Select("Engine");
+    private readonly TextBox arguments = Ui.Input("Engine arguments, one per line", multiline: true);
+    private readonly TextBox stdin = Ui.Input("Optional standard input", multiline: true);
+    private readonly TextBox output = Ui.Input("Engine output", multiline: true);
+    private readonly Label status = Ui.Label("");
+    private readonly Button run = Ui.Button("Run", primary: true);
+    private readonly Button help = Ui.Button("Engine help");
+    private readonly Button check = Ui.Button("Check companion tools");
+    private readonly Button stop = Ui.Button("Stop");
     private readonly string folder;
+    private readonly Queue<string> pending = new();
+    private readonly System.Windows.Forms.Timer timer = new() { Interval = 140 };
     private CancellationTokenSource? operation;
-    private bool closeWhenFinished;
+    private bool closeRequested;
 
-    internal EngineWindow(MainWindow parent, DownloadEngine engine, string folder)
+    internal EngineWindow(DownloadEngine engine, string folder)
     {
-        Owner = parent;
         this.folder = folder;
-        Title = "Advanced options · yt-dlp Desktop";
-        Width = 760;
-        Height = 650;
-        MinWidth = 560;
-        MinHeight = 520;
-        WindowStartupLocation = WindowStartupLocation.CenterOwner;
-        Background = parent.Background;
-        Foreground = parent.Foreground;
-        FontFamily = parent.FontFamily;
-        FontSize = parent.FontSize;
-        foreach (var key in new[] { typeof(Button), typeof(TextBox), typeof(TextBlock), typeof(ComboBox), typeof(ComboBoxItem) })
-            Resources.Add(key, parent.FindResource(key));
-        run.Style = (Style)parent.FindResource("Primary");
-        engines.ItemsSource = Tools.Engines;
-        engines.SelectedIndex = (int)engine;
-        engines.SelectionChanged += (_, _) => Refresh();
-        output.IsReadOnly = true;
-        output.FontFamily = new FontFamily("Consolas");
-        output.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
-        output.TextWrapping = TextWrapping.NoWrap;
-        System.Windows.Automation.AutomationProperties.SetName(arguments, "Engine arguments, one argument per line");
-        System.Windows.Automation.AutomationProperties.SetName(input, "Optional standard input");
-        System.Windows.Automation.AutomationProperties.SetName(output, "Engine output");
-        System.Windows.Automation.AutomationProperties.SetName(engines, "Engine");
-
-        var shell = new DockPanel { Margin = new Thickness(22) };
-        var editor = new StackPanel();
-        DockPanel.SetDock(editor, Dock.Top);
-        shell.Children.Add(editor);
-        editor.Children.Add(new TextBlock { Text = "Engine and options", FontSize = 21, FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 0, 0, 8) });
-        editor.Children.Add(engines);
-        editor.Children.Add(new TextBlock
-        {
-            Text = "Enter one argument per line, including each value and URL. Spaces inside a value are kept.",
-            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 5)
-        });
-        editor.Children.Add(arguments);
-        editor.Children.Add(new Expander { Header = "Optional standard input", Foreground = Foreground,
-            Content = input, Margin = new Thickness(0, 8, 0, 0) });
-        var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 8) };
-        foreach (Button button in new[] { run, stop, help, check })
-        {
-            button.Margin = new Thickness(0, 0, 7, 4);
-            actions.Children.Add(button);
-        }
-        editor.Children.Add(actions);
-        editor.Children.Add(status);
-        shell.Children.Add(output);
-        output.Margin = new Thickness(0, 8, 0, 0);
-        Content = shell;
+        Ui.Style(this);
+        TitleInit();
+        Ui.Fill(engines, Tools.Engines, (int)engine);
+        engines.SelectedIndexChanged += (_, _) => RefreshActions();
+        output.ReadOnly = true;
+        output.WordWrap = false;
+        output.ScrollBars = ScrollBars.Both;
+        output.Font = new Font("Consolas", 10);
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 8 };
+        foreach (int height in new[] { 25, 36, 26, 90, 26, 56, 50 })
+            table.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        table.Controls.Add(Ui.Label("Engine"), 0, 0);
+        table.Controls.Add(engines, 0, 1);
+        table.Controls.Add(Ui.Label("Arguments · one argument per line, without surrounding quotes"), 0, 2);
+        table.Controls.Add(arguments, 0, 3);
+        table.Controls.Add(Ui.Label("Standard input (optional)"), 0, 4);
+        table.Controls.Add(stdin, 0, 5);
+        table.Controls.Add(Ui.Row(run, stop, help, check), 0, 6);
+        var results = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
+        results.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
+        results.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        results.Controls.Add(status, 0, 0);
+        results.Controls.Add(output, 0, 1);
+        table.Controls.Add(results, 0, 7);
+        output.Dock = arguments.Dock = stdin.Dock = DockStyle.Fill;
+        engines.Dock = DockStyle.Top;
+        Controls.Add(table);
+        timer.Tick += (_, _) => FlushOutput();
+        Disposed += (_, _) => timer.Dispose();
 
         run.Click += async (_, _) =>
         {
-            string[] values = arguments.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
-            if (values.Length == 0)
+            var args = arguments.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            if (args.Length == 0)
             {
-                status.Text = "Enter engine arguments or open Engine help.";
+                status.Text = "Enter some arguments or open Engine help.";
                 return;
             }
-            await RunAsync(token => ExecuteAsync(values, input.Text, token));
+            await RunAsync(token => Execute(args, stdin.Text, token));
         };
-        help.Click += async (_, _) => await RunAsync(token => ExecuteAsync(["--help"], null, token));
+        help.Click += async (_, _) => await RunAsync(token => Execute(["--help"], null, token));
         check.Click += async (_, _) => await RunAsync(async token =>
         {
             await Tools.CheckCompanionsAsync(folder, Report, token);
-            return "Finished checking FFmpeg, FFprobe and Deno.";
+            return "Finished checking FFmpeg, FFprobe, and Deno.";
         });
-        stop.Click += (_, _) =>
-        {
-            operation?.Cancel();
-            status.Text = "Stopping…";
-            Refresh();
-        };
-        Refresh();
+        stop.Click += (_, _) => { operation?.Cancel(); RefreshActions(); };
+        RefreshActions();
     }
 
-    private DownloadEngine Engine => ((EngineChoice)engines.SelectedItem).Value;
-
-    private async Task<string> ExecuteAsync(string[] values, string? standardInput, CancellationToken token)
+    private void TitleInit()
     {
-        int code = await Tools.RunEngineAsync(Engine, folder, values, standardInput, Report, token);
+        Text = "Advanced engine options";
+        ClientSize = new Size(720, 554);
+        MinimumSize = new Size(600, 500);
+        StartPosition = FormStartPosition.CenterParent;
+        MinimizeBox = false;
+        ShowInTaskbar = false;
+    }
+
+    private DownloadEngine Engine => (DownloadEngine)Math.Max(0, engines.SelectedIndex);
+
+    private async Task<string> Execute(string[] args, string? input, CancellationToken token)
+    {
+        int code = await Tools.RunEngineAsync(Engine, folder, args, input, Report, token);
         return $"{Tools.Label(Engine)} exited with code {code}.";
     }
 
@@ -116,71 +97,77 @@ internal sealed class EngineWindow : Window
             return;
         using var cancellation = new CancellationTokenSource();
         operation = cancellation;
-        status.Text = "Running…";
         output.Clear();
-        Refresh();
+        status.Text = "Running…";
+        timer.Start();
+        RefreshActions();
         try
         {
             Directory.CreateDirectory(folder);
             status.Text = await execute(cancellation.Token);
         }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            status.Text = "Stopped.";
-        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { status.Text = "Stopped."; }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception)
-        {
-            status.Text = exception.Message;
-        }
+        { status.Text = exception.Message; }
         finally
         {
+            timer.Stop();
+            FlushOutput();
             operation = null;
-            Refresh();
-            if (closeWhenFinished)
+            RefreshActions();
+            if (closeRequested)
                 Close();
         }
     }
 
     private void Report(string line)
     {
-        Dispatcher.BeginInvoke(new Action(() =>
+        lock (pending)
         {
-            if (output.Text.Length > 180000)
-            {
-                output.Select(0, 20000);
-                output.SelectedText = "";
-            }
-            output.AppendText(line + Environment.NewLine);
-            output.ScrollToEnd();
-        }));
+            if (pending.Count == 512)
+                pending.Dequeue();
+            pending.Enqueue(line.Length <= 2000 ? line : line[..2000]);
+        }
     }
 
-    private void Refresh()
+    private void FlushOutput()
+    {
+        string[] lines;
+        lock (pending)
+        {
+            if (pending.Count == 0)
+                return;
+            lines = pending.ToArray();
+            pending.Clear();
+        }
+        if (output.TextLength > 160000)
+        {
+            output.Select(0, output.TextLength - 80000);
+            output.SelectedText = "";
+        }
+        output.AppendText(string.Join(Environment.NewLine, lines) + Environment.NewLine);
+    }
+
+    private void RefreshActions()
     {
         bool idle = operation is null;
-        bool installed = File.Exists(Tools.Executable(Engine));
-        run.IsEnabled = help.IsEnabled = idle && installed;
-        engines.IsEnabled = arguments.IsEnabled = input.IsEnabled = check.IsEnabled = idle;
-        stop.IsEnabled = !idle && operation?.IsCancellationRequested == false;
-        if (idle && !installed && output.Text.Length == 0)
-            status.Text = $"Locate {Tools.Label(Engine)} in Tool paths to use its options.";
-        else if (idle && status.Text.StartsWith("Locate ", StringComparison.Ordinal))
+        bool installed = Tools.IsReady(Engine);
+        run.Enabled = help.Enabled = idle && installed;
+        engines.Enabled = stdin.Enabled = arguments.Enabled = check.Enabled = idle;
+        stop.Enabled = !idle && operation?.IsCancellationRequested == false;
+        if (idle && !installed && output.TextLength == 0)
+            status.Text = $"Locate {Tools.Label(Engine)} in Tool paths to run it.";
+        else if (idle && installed && status.Text.StartsWith("Locate ", StringComparison.Ordinal))
             status.Text = "";
     }
 
-    protected override void OnClosing(CancelEventArgs e)
+    protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        base.OnClosing(e);
+        base.OnFormClosing(e);
         if (operation is null)
             return;
         e.Cancel = true;
-        closeWhenFinished = true;
+        closeRequested = true;
         operation.Cancel();
     }
-
-    private static TextBox MultiLine(double minHeight) => new()
-    {
-        AcceptsReturn = true, MinHeight = minHeight, TextWrapping = TextWrapping.Wrap,
-        VerticalContentAlignment = VerticalAlignment.Top, VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-    };
 }

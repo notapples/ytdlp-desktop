@@ -6,9 +6,11 @@ A Windows dashboard for yt-dlp, spotDL, and gallery-dl. Each copy runs on the co
 
 1. Download **YtDlpDesktop-win-x64.zip** from [Releases](../../releases).
 2. Extract the ZIP and double-click **YtDlpDesktop.exe** on 64-bit Windows 10 or 11.
-3. Choose an engine you already have installed. **Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to any missing executable. Portable tools beside the app and tools on PATH are detected automatically.
-4. Choose your format, quality, and save folder. Paste one link per line and click **Add to queue**. You can switch engines and add links with different options before starting.
-5. Click **Start queue**. A failed job stays visible so you can read its activity or retry it. **Stop** stops the active job and leaves the remaining jobs queued. **Show file** reveals the output or opens its folder.
+3. Paste one link per line. **Automatic** uses spotDL for Spotify links and yt-dlp for other links. Choose **Image gallery** to use gallery-dl. Format, quality, and save folder are beside the queue.
+4. Click **Download now** to start immediately, or **Add to queue** to prepare several batches before clicking **Start queue**. **More download options** opens settings for the selected engine.
+5. **Stop queue** stops the active job and leaves the remaining links queued. Select a finished or failed row for **Show files**, **Activity**, or **Retry**.
+
+**Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to a missing executable, or keep it on PATH or beside the app.
 
 Use the app for media you own or have permission to download.
 
@@ -22,7 +24,7 @@ For playlists, turn on **Include linked playlists** and enter `5:` to start at i
 
 ## Advanced options
 
-Choose **Advanced options** to run arguments from the installed version of yt-dlp, spotDL, or gallery-dl. **Engine help** shows that version's options. Enter the operation, switches, values, and links one argument per line. A value containing spaces stays on one line without surrounding quotes. Optional standard input is sent once and closed. The engine runs in the selected save folder and can read or change files according to the arguments you give it.
+Choose **Advanced** to run arguments from the installed version of yt-dlp, spotDL, or gallery-dl. **Engine help** shows that version's options. Enter the operation, switches, values, and links one argument per line. A value containing spaces stays on one line without surrounding quotes. Optional standard input is sent once and closed. The engine runs in the selected save folder and can read or change files according to the arguments you give it.
 
 **Check companion tools** reports FFmpeg, FFprobe, and Deno versions. FFmpeg and FFprobe support merging and audio extraction. Deno is available to the engines that use it. For yt-dlp, keep FFmpeg and FFprobe in the same folder when possible.
 
@@ -39,4 +41,4 @@ dotnet run
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish
 ```
 
-The **Windows build** workflow builds a ZIP on pushes to the default branch. To publish a release from GitHub, select **Actions → Windows build → Run workflow**, then enter a new version tag such as `v0.2.0`. Pushing a version tag also publishes a release.
+The **Windows build** workflow builds a ZIP on pushes to the default branch. To publish a release from GitHub, select **Actions → Windows build → Run workflow**, then enter a new version tag such as `v0.3.0`. Pushing a version tag also publishes a release.

@@ -10,6 +10,7 @@ internal static class Tools
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YtDlpDesktop");
     private static readonly string LegacyDirectory = Path.Combine(DataDirectory, "tools");
     private static readonly Dictionary<string, string> Linked = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, string?> Detected = new(StringComparer.OrdinalIgnoreCase);
     internal static readonly EngineChoice[] Engines =
     [
         new(DownloadEngine.Video, "yt-dlp"), new(DownloadEngine.Music, "spotDL"), new(DownloadEngine.Gallery, "gallery-dl")
@@ -36,9 +37,13 @@ internal static class Tools
                 Linked[pair.Key] = path;
     }
 
+    internal static void RefreshDiscovery() => Detected.Clear();
+
     internal static string? Executable(string name)
     {
         if (Linked.TryGetValue(name, out string? path) && File.Exists(path))
+            return path;
+        if (Detected.TryGetValue(name, out path))
             return path;
         string filename = name.ToLowerInvariant() + ".exe";
         string[] search = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? [];
@@ -49,9 +54,9 @@ internal static class Tools
                 continue;
             string candidate = Path.Combine(directory, filename);
             if (File.Exists(candidate))
-                return candidate;
+                return Detected[name] = candidate;
         }
-        return null;
+        return Detected[name] = null;
     }
 
     internal static async Task<int> DownloadMediaAsync(Uri url, DownloadOptions options,

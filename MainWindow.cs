@@ -1,653 +1,771 @@
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
-using System.IO;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using System.Text.RegularExpressions;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using Microsoft.Win32;
 
 namespace YtDlpDesktop;
 
-public partial class MainWindow : Window
+internal sealed class MainWindow : Form
 {
-    private sealed record Choice(string Label, string? Value = null, bool IsAudio = false)
+    private sealed record Choice(string Label, string? Value = null, bool Audio = false)
     {
         public override string ToString() => Label;
     }
 
-    private static readonly Choice[] Formats =
+    private static readonly Choice[] VideoFormats =
     [
         new("Best available video"), new("MP4 video", "mp4"), new("WebM video", "webm"), new("MKV video", "mkv"),
-        new("MP3 audio", "mp3", true), new("M4A audio", "m4a", true),
-        new("Opus audio", "opus", true), new("FLAC audio", "flac", true), new("WAV audio", "wav", true)
+        new("MP3 audio", "mp3", true), new("M4A audio", "m4a", true), new("Opus audio", "opus", true),
+        new("FLAC audio", "flac", true), new("WAV audio", "wav", true)
     ];
     private static readonly Choice[] MusicFormats =
     [
         new("MP3", "mp3", true), new("M4A", "m4a", true), new("Opus", "opus", true),
         new("FLAC", "flac", true), new("WAV", "wav", true), new("Ogg Vorbis", "ogg", true)
     ];
-    private static readonly Choice[] Qualities =
+    private static readonly Choice[] VideoQualities =
     [
-        new("Best available"), new("Up to 2160p (4K)", "2160"), new("Up to 1440p", "1440"),
-        new("Up to 1080p", "1080"), new("Up to 720p", "720"),
-        new("Up to 480p", "480"), new("Up to 360p", "360"), new("Up to 240p", "240"), new("Up to 144p", "144")
+        new("Best available"), new("Up to 4K", "2160"), new("Up to 1440p", "1440"), new("Up to 1080p", "1080"),
+        new("Up to 720p", "720"), new("Up to 480p", "480"), new("Up to 360p", "360"),
+        new("Up to 240p", "240"), new("Up to 144p", "144")
     ];
     private static readonly Choice[] AudioQualities =
     [
         new("Best available"), new("320 kbps", "320"), new("256 kbps", "256"), new("192 kbps", "192"),
         new("128 kbps", "128"), new("96 kbps", "96"), new("64 kbps", "64")
     ];
-    private static readonly Choice[] Providers =
-    [
-        new("Default"), new("YouTube Music", "youtube-music"), new("YouTube", "youtube"),
-        new("SoundCloud", "soundcloud"), new("Bandcamp", "bandcamp")
-    ];
-    private readonly ObservableCollection<DownloadJob> queue = [];
+
+    private readonly TextBox links = Ui.Input("Links, one per line", multiline: true);
+    private readonly ComboBox mode = Ui.Select("Download type");
+    private readonly ComboBox format = Ui.Select("Format");
+    private readonly ComboBox quality = Ui.Select("Quality");
+    private readonly Label formatLabel = Ui.Label("Format");
+    private readonly Label qualityLabel = Ui.Label("Video resolution");
+    private readonly TextBox folder = Ui.Input("Save folder");
+    private readonly Label status = Ui.Label("", muted: true);
+    private readonly Label counter = Ui.Label("", muted: true);
+    private readonly Label empty = Ui.Label("Paste a link above to start.", muted: true);
+    private readonly Button download = Ui.Button("Download now", primary: true);
+    private readonly Button add = Ui.Button("Add to queue");
+    private readonly Button start = Ui.Button("Start queue");
+    private readonly Button stop = Ui.Button("Stop queue");
+    private readonly Button retry = Ui.Button("Retry");
+    private readonly Button remove = Ui.Button("Remove");
+    private readonly Button open = Ui.Button("Show files");
+    private readonly Button details = Ui.Button("Activity");
+    private readonly Button clear = Ui.Button("Clear completed");
+    private readonly Button tools = Ui.Button("Tool paths");
+    private readonly Button advanced = Ui.Button("Advanced");
+    private readonly DataGridView queue = new();
+    private readonly List<DownloadJob> jobs = [];
+    private readonly Dictionary<DownloadEngine, FormatPreference> profiles;
+    private readonly System.Windows.Forms.Timer outputTimer = new() { Interval = 220 };
+    private readonly MessageBuffer output = new();
+    private DesktopSettings settings;
+    private TableLayoutPanel? settingsCard;
+    private DownloadEngine currentEngine = DownloadEngine.Video;
     private CancellationTokenSource? operation;
     private DownloadJob? running;
-    private bool closeWhenFinished;
+    private int runningRow = -1;
+    private bool updatingControls;
+    private bool closeRequested;
 
-    public MainWindow()
+    internal MainWindow()
     {
-        InitializeComponent();
-        QueueList.ItemsSource = queue;
-        var settings = DesktopSettings.Load();
-        Tools.LoadLinks(settings.EnginePaths);
-        EngineBox.ItemsSource = Tools.Engines;
-        ProviderBox.ItemsSource = Providers;
-        EngineBox.SelectedIndex = Math.Clamp(settings.Engine, 0, Tools.Engines.Length - 1);
-        FormatBox.SelectedIndex = Math.Clamp(settings.Format, 0, FormatBox.Items.Count - 1);
-        QualityBox.SelectedIndex = Math.Clamp(settings.Quality, 0, QualityBox.Items.Count - 1);
-        ProviderBox.SelectedIndex = Math.Clamp(settings.Provider, 0, Providers.Length - 1);
-        FolderBox.Text = settings.Folder;
-        CaptionsBox.IsChecked = settings.Captions;
-        LanguageBox.Text = settings.Languages;
-        LanguageBox.IsEnabled = settings.Captions;
-        PlaylistBox.IsChecked = settings.Playlist;
-        PlaylistItemsBox.IsEnabled = settings.Playlist;
-        ThumbnailBox.IsChecked = settings.Thumbnail;
-        CoverBox.IsChecked = settings.Cover;
-        MetadataBox.IsChecked = settings.Metadata;
-        LyricsBox.IsChecked = settings.Lyrics;
-        GalleryMetadataBox.IsChecked = settings.GalleryMetadata;
-        Status(Tools.IsReady(SelectedEngine) ? "Ready to add links." : "Open Tool paths to locate your installed executables.");
-        Refresh();
-    }
-
-    private DownloadEngine SelectedEngine => (EngineBox.SelectedItem as EngineChoice)?.Value ?? DownloadEngine.Video;
-
-    private void Add_Click(object sender, RoutedEventArgs e) => AddLinks();
-
-    private void AddLinks()
-    {
-        if (!TryGetOptions(out DownloadOptions? options) || options is null)
-            return;
-
-        string[] lines = LinkInput.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (lines.Length == 0)
+        Ui.Style(this);
+        Text = "yt-dlp Desktop";
+        StartPosition = FormStartPosition.CenterScreen;
+        ClientSize = new Size(1000, 650);
+        MinimumSize = new Size(835, 555);
+        settings = DesktopSettings.Load();
+        profiles = settings.Profiles ?? new Dictionary<DownloadEngine, FormatPreference>
         {
-            Status("Paste a link to add it to the queue.");
-            LinkInput.Focus();
-            return;
-        }
-
-        var invalid = new List<string>();
-        int added = 0;
-        int duplicates = 0;
-        foreach (string line in lines)
-        {
-            if (!Uri.TryCreate(line, UriKind.Absolute, out Uri? uri)
-                || uri.Scheme is not ("https" or "http") || uri.Host.Length == 0 || uri.UserInfo.Length > 0)
-            {
-                invalid.Add(line);
-                continue;
-            }
-            if (queue.Any(job => job.Address == uri.AbsoluteUri && job.Options == options
-                && job.State is "Queued" or "Downloading"))
-            {
-                duplicates++;
-                continue;
-            }
-            queue.Add(new DownloadJob(uri, options));
-            added++;
-        }
-        LinkInput.Text = string.Join(Environment.NewLine, invalid);
-        if (QueueList.SelectedItem is null && queue.Count > 0)
-            QueueList.SelectedIndex = 0;
-        string message = $"{added} added";
-        if (duplicates > 0)
-            message += $" · {duplicates} already queued";
-        if (invalid.Count > 0)
-            message += $" · {invalid.Count} invalid (enter full HTTPS or HTTP links)";
-        Status(message);
-        Refresh();
-    }
-
-    private bool TryGetOptions(out DownloadOptions? result)
-    {
-        result = null;
-        var format = (Choice)FormatBox.SelectedItem;
-        var quality = (Choice)QualityBox.SelectedItem;
-        if (SelectedEngine == DownloadEngine.Music)
-        {
-            result = new DownloadOptions(SelectedEngine, FolderBox.Text, format.Label)
-            {
-                Container = format.Value, AudioQuality = quality.Value,
-                Provider = (ProviderBox.SelectedItem as Choice)?.Value, Lyrics = LyricsBox.IsChecked == true
-            };
-            return true;
-        }
-        if (SelectedEngine == DownloadEngine.Gallery)
-        {
-            string range = GalleryRangeBox.Text.Trim().Replace(" ", "");
-            if (!IsRange(range, '-', allowOpenEnd: false))
-            {
-                Status("Use image numbers or ranges, such as 1-10,15.");
-                return false;
-            }
-            result = new DownloadOptions(SelectedEngine, FolderBox.Text, "Image gallery")
-            {
-                GalleryRange = range.Length > 0 ? range : null, Metadata = GalleryMetadataBox.IsChecked == true
-            };
-            return true;
-        }
-        string playlistItems = PlaylistItemsBox.Text.Trim();
-        bool playlist = PlaylistBox.IsChecked == true;
-        if (playlist && !IsRange(playlistItems, ':', allowOpenEnd: true))
-        {
-            Status("Use playlist item numbers like 1,3,5:8, or 5: to start at item 5.");
-            return false;
-        }
-        string languages = LanguageBox.Text.Trim().Replace(" ", "");
-        if (languages.Length == 0)
-            languages = "en.*";
-        else if (CaptionsBox.IsChecked == true && !Regex.IsMatch(languages, @"^[\w-]+(?:\.\*)?(?:,[\w-]+(?:\.\*)?)*$",
-            RegexOptions.CultureInvariant | RegexOptions.NonBacktracking))
-        {
-            Status("Use comma-separated caption language codes, such as en,es.");
-            return false;
-        }
-        result = new DownloadOptions(SelectedEngine, FolderBox.Text, format.Label)
-        {
-            Container = format.Value, Audio = format.IsAudio,
-            Height = format.IsAudio ? null : quality.Value, AudioQuality = format.IsAudio ? quality.Value : null,
-            Playlist = playlist, PlaylistItems = playlist && playlistItems.Length > 0 ? playlistItems : null,
-            Captions = CaptionsBox.IsChecked == true, Languages = languages, Thumbnail = ThumbnailBox.IsChecked == true,
-            Cover = CoverBox.IsEnabled && CoverBox.IsChecked == true, Metadata = MetadataBox.IsChecked == true
+            [Enum.IsDefined((DownloadEngine)settings.Engine) ? (DownloadEngine)settings.Engine : DownloadEngine.Video] =
+                new(settings.Format, settings.Quality)
         };
-        return true;
-    }
-
-    private static bool IsRange(string value, char separator, bool allowOpenEnd)
-    {
-        if (value.Length == 0)
-            return true;
-        foreach (string item in value.Split(','))
+        Tools.LoadLinks(settings.EnginePaths);
+        folder.Text = settings.Folder;
+        folder.ReadOnly = true;
+        folder.Dock = DockStyle.Fill;
+        Ui.Fill(mode, ["Automatic", "Video or audio · yt-dlp", "Spotify music · spotDL", "Image gallery · gallery-dl"],
+            settings.Mode ?? (settings.Engine == 0 ? 0 : settings.Engine + 1));
+        SetFormatControls();
+        var layout = new TableLayoutPanel
         {
-            string[] ends = item.Split(separator);
-            if (ends.Length > 2 || !int.TryParse(ends[0], NumberStyles.None, CultureInfo.InvariantCulture, out int first) || first < 1)
-                return false;
-            if (ends.Length == 2 && !(allowOpenEnd && ends[1].Length == 0)
-                && (!int.TryParse(ends[1], NumberStyles.None, CultureInfo.InvariantCulture, out int last) || last < first))
-                return false;
-        }
-        return true;
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(22, 16, 22, 14)
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
+        Controls.Add(layout);
+        layout.Controls.Add(Header(), 0, 0);
+
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 149));
+        body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        body.Controls.Add(LinkCard(), 0, 0);
+        var options = OptionsCard();
+        body.Controls.Add(options, 1, 0);
+        body.SetRowSpan(options, 2);
+        body.Controls.Add(QueueCard(), 0, 1);
+        layout.Controls.Add(body, 0, 1);
+        status.Dock = DockStyle.Fill;
+        status.AutoSize = false;
+        status.AutoEllipsis = true;
+        status.TextAlign = ContentAlignment.BottomLeft;
+        layout.Controls.Add(status, 0, 2);
+
+        links.TextChanged += (_, _) => UpdateInput();
+        links.KeyDown += async (_, e) =>
+        {
+            if (!e.Control || e.KeyCode != Keys.Enter)
+                return;
+            e.SuppressKeyPress = true;
+            await AddAndMaybeStartAsync(true);
+        };
+        mode.SelectedIndexChanged += (_, _) => UpdateInput();
+        format.SelectedIndexChanged += (_, _) =>
+        {
+            if (!updatingControls)
+                SetQualityControls(0);
+        };
+        add.Click += async (_, _) => await AddAndMaybeStartAsync(false);
+        download.Click += async (_, _) => await AddAndMaybeStartAsync(true);
+        start.Click += async (_, _) => await RunQueueAsync();
+        stop.Click += (_, _) => { operation?.Cancel(); Say("Stopping the active download…"); RefreshButtons(); };
+        retry.Click += async (_, _) =>
+        {
+            if (Selected is not DownloadJob job || !CanRetry(job))
+                return;
+            job.State = JobState.Queued;
+            job.Percent = 0;
+            job.Detail = job.Options.Summary;
+            RefreshQueue();
+            Say("Placed back in the queue.");
+            await RunQueueAsync();
+        };
+        remove.Click += (_, _) =>
+        {
+            if (Selected is DownloadJob job && job != running)
+            {
+                jobs.Remove(job);
+                RefreshQueue();
+            }
+        };
+        clear.Click += (_, _) => { jobs.RemoveAll(job => job.State == JobState.Complete); RefreshQueue(); };
+        details.Click += (_, _) => ShowActivity();
+        open.Click += (_, _) => ShowFiles();
+        tools.Click += (_, _) =>
+        {
+            using var dialog = new ToolPathsWindow();
+            dialog.ShowDialog(this);
+            Tools.RefreshDiscovery();
+            SaveSettings();
+            UpdateInput();
+        };
+        advanced.Click += (_, _) =>
+        {
+            using var dialog = new EngineWindow(currentEngine, folder.Text);
+            dialog.ShowDialog(this);
+        };
+        outputTimer.Tick += (_, _) => DrainOutput();
+        Disposed += (_, _) => outputTimer.Dispose();
+        Shown += (_, _) => links.Focus();
+        UpdateInput();
     }
 
-    private async void Start_Click(object sender, RoutedEventArgs e)
+    private Control Header()
+    {
+        var bar = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var heading = Ui.Label("yt-dlp Desktop");
+        heading.Font = new Font(Font.FontFamily, 23, FontStyle.Bold);
+        heading.Margin = new Padding(0, 0, 0, 7);
+        heading.Anchor = AnchorStyles.Left | AnchorStyles.Top;
+        bar.Controls.Add(heading, 0, 0);
+        var actions = Ui.Row(advanced, tools);
+        actions.Anchor = AnchorStyles.Right | AnchorStyles.Top;
+        bar.Controls.Add(actions, 1, 0);
+        return bar;
+    }
+
+    private Control LinkCard()
+    {
+        var card = Card(3);
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
+        card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        card.Controls.Add(Ui.Label("Paste links · one per line"), 0, 0);
+        links.Dock = DockStyle.Fill;
+        links.ScrollBars = ScrollBars.None;
+        links.AllowDrop = true;
+        links.DragEnter += (_, e) => e.Effect = e.Data?.GetDataPresent(DataFormats.UnicodeText) == true
+            ? DragDropEffects.Copy : DragDropEffects.None;
+        links.DragDrop += (_, e) =>
+        {
+            if (e.Data?.GetData(DataFormats.UnicodeText) is string text)
+                Paste(text);
+        };
+        card.Controls.Add(links, 0, 1);
+        var paste = Ui.Button("Paste");
+        paste.Click += (_, _) =>
+        {
+            try { if (Clipboard.ContainsText()) Paste(Clipboard.GetText()); }
+            catch (ExternalException exception) { Say(exception.Message, bad: true); }
+        };
+        var row = Ui.Row(paste, download, add);
+        card.Controls.Add(row, 0, 2);
+        return card;
+    }
+
+    private Control OptionsCard()
+    {
+        var card = Card(11, new Padding(0, 0, 0, 0));
+        settingsCard = card;
+        foreach (int height in new[] { 30, 23, 36, 23, 36, 23, 36, 23, 30, 42, 42 })
+            card.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
+        var title = Ui.Label("Download settings");
+        title.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
+        card.Controls.Add(title, 0, 0);
+        card.Controls.Add(Ui.Label("Download type"), 0, 1);
+        card.Controls.Add(mode, 0, 2);
+        card.Controls.Add(formatLabel, 0, 3);
+        card.Controls.Add(format, 0, 4);
+        card.Controls.Add(qualityLabel, 0, 5);
+        card.Controls.Add(quality, 0, 6);
+        mode.Dock = format.Dock = quality.Dock = DockStyle.Top;
+        card.Controls.Add(Ui.Label("Save to"), 0, 7);
+        card.Controls.Add(folder, 0, 8);
+        var browse = Ui.Button("Browse…");
+        var show = Ui.Button("Open folder");
+        browse.Click += (_, _) =>
+        {
+            using var picker = new FolderBrowserDialog { SelectedPath = folder.Text, UseDescriptionForTitle = true,
+                Description = "Choose where downloads are saved" };
+            if (picker.ShowDialog(this) == DialogResult.OK)
+                folder.Text = picker.SelectedPath;
+        };
+        show.Click += (_, _) => OpenFolder(folder.Text);
+        card.Controls.Add(Ui.Row(browse, show), 0, 9);
+        var more = Ui.Button("More download options…");
+        more.Click += (_, _) =>
+        {
+            using var dialog = new OptionsWindow(currentEngine, settings, SupportsCover(SelectedFormat?.Value));
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                settings = dialog.Settings;
+        };
+        card.Controls.Add(more, 0, 10);
+        SyncSettingsRows();
+        return card;
+    }
+
+    private Control QueueCard()
+    {
+        var card = Card(3, new Padding(0, 0, 12, 0));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 79));
+        var heading = Ui.Label("Download queue");
+        heading.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
+        var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = Padding.Empty };
+        head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        head.Controls.Add(heading, 0, 0);
+        counter.Anchor = AnchorStyles.Right;
+        head.Controls.Add(counter, 1, 0);
+        clear.MinimumSize = new Size(0, 26);
+        clear.Padding = new Padding(7, 0, 7, 0);
+        clear.Margin = new Padding(8, 0, 0, 2);
+        head.Controls.Add(clear, 2, 0);
+        head.SizeChanged += (_, _) => counter.Visible = head.ClientSize.Width >= 495;
+        card.Controls.Add(head, 0, 0);
+
+        queue.Dock = DockStyle.Fill;
+        queue.AccessibleName = "Download queue";
+        queue.ReadOnly = queue.VirtualMode = true;
+        queue.RowHeadersVisible = queue.AllowUserToAddRows = queue.AllowUserToDeleteRows =
+            queue.AllowUserToResizeRows = queue.MultiSelect = false;
+        queue.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        queue.BackgroundColor = Ui.Field;
+        queue.BorderStyle = BorderStyle.None;
+        queue.GridColor = Ui.Line;
+        queue.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
+        queue.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
+        queue.EnableHeadersVisualStyles = false;
+        queue.RowTemplate.Height = 31;
+        queue.DefaultCellStyle.BackColor = Ui.Field;
+        queue.DefaultCellStyle.ForeColor = Ui.Ink;
+        queue.DefaultCellStyle.SelectionBackColor = Ui.Selected;
+        queue.DefaultCellStyle.SelectionForeColor = Ui.Ink;
+        queue.DefaultCellStyle.Padding = new Padding(5, 0, 5, 0);
+        queue.ColumnHeadersDefaultCellStyle.BackColor = Ui.Surface;
+        queue.ColumnHeadersDefaultCellStyle.ForeColor = Ui.Muted;
+        queue.ColumnHeadersDefaultCellStyle.SelectionBackColor = Ui.Surface;
+        queue.ColumnHeadersDefaultCellStyle.SelectionForeColor = Ui.Muted;
+        queue.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Link or title", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+            SortMode = DataGridViewColumnSortMode.NotSortable });
+        queue.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Status", Width = 125, SortMode = DataGridViewColumnSortMode.NotSortable });
+        queue.CellValueNeeded += (_, e) =>
+        {
+            if ((uint)e.RowIndex >= (uint)jobs.Count)
+                return;
+            DownloadJob job = jobs[e.RowIndex];
+            e.Value = e.ColumnIndex == 0 ? job.Title : JobStatus(job);
+        };
+        queue.CellToolTipTextNeeded += (_, e) =>
+        {
+            if ((uint)e.RowIndex < (uint)jobs.Count)
+                e.ToolTipText = e.ColumnIndex == 0 ? jobs[e.RowIndex].Options.Summary : jobs[e.RowIndex].Detail;
+        };
+        queue.SelectionChanged += (_, _) => RefreshButtons();
+
+        var rows = new Panel { Dock = DockStyle.Fill, BackColor = Ui.Field };
+        rows.Controls.Add(queue);
+        empty.AutoSize = false;
+        empty.Dock = DockStyle.Fill;
+        empty.TextAlign = ContentAlignment.MiddleCenter;
+        rows.Controls.Add(empty);
+        card.Controls.Add(rows, 0, 1);
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty };
+        actions.Controls.AddRange([start, stop, retry, details, open, remove]);
+        foreach (Control child in actions.Controls)
+            child.Padding = new Padding(6, 0, 6, 0);
+        card.Controls.Add(actions, 0, 2);
+        return card;
+    }
+
+    private static TableLayoutPanel Card(int rows, Padding? margin = null)
+    {
+        var card = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Ui.Surface, ColumnCount = 1, RowCount = rows,
+            Padding = new Padding(12, 8, 12, 8), Margin = margin ?? new Padding(0, 0, 12, 10) };
+        card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        return card;
+    }
+
+    private DownloadJob? Selected => queue.CurrentCell is DataGridViewCell cell && (uint)cell.RowIndex < (uint)jobs.Count
+        ? jobs[cell.RowIndex] : null;
+    private Choice? SelectedFormat => format.SelectedItem as Choice;
+    private static bool SupportsCover(string? container) => container is "mp4" or "mkv" or "mp3" or "m4a" or "opus" or "flac";
+
+    private void UpdateInput()
+    {
+        DownloadEngine next = mode.SelectedIndex > 0 ? (DownloadEngine)(mode.SelectedIndex - 1) : AutomaticPreview();
+        if (next != currentEngine)
+        {
+            RememberFormat();
+            currentEngine = next;
+            SetFormatControls();
+        }
+        if (operation is null)
+            Say(Tools.IsReady(currentEngine)
+                ? (mode.SelectedIndex == 0 ? "Automatic uses spotDL for Spotify links and yt-dlp for other links." : $"Ready to use {Tools.Label(currentEngine)}.")
+                : $"Can't find {Tools.Label(currentEngine)}. Open Tool paths to locate its executable.", !Tools.IsReady(currentEngine));
+        RefreshButtons();
+    }
+
+    private DownloadEngine AutomaticPreview()
+    {
+        bool hasMusic = false;
+        foreach (string entry in Entries())
+        {
+            if (!TryLink(entry, out Uri? uri))
+                continue;
+            if (Route(uri!) == DownloadEngine.Video)
+                return DownloadEngine.Video;
+            hasMusic = true;
+        }
+        return hasMusic ? DownloadEngine.Music : DownloadEngine.Video;
+    }
+
+    private void SetFormatControls()
+    {
+        var profile = Profile(currentEngine);
+        updatingControls = true;
+        Ui.Fill(format, currentEngine == DownloadEngine.Music ? MusicFormats : VideoFormats, profile.Format);
+        SetQualityControls(profile.Quality);
+        updatingControls = false;
+    }
+
+    private void SetQualityControls(int selected)
+    {
+        Choice? currentFormat = SelectedFormat;
+        qualityLabel.Text = currentFormat?.Audio == true ? "Audio bitrate" : "Video resolution";
+        Ui.Fill(quality, currentFormat?.Audio == true ? AudioQualities : VideoQualities, selected);
+        SyncSettingsRows();
+    }
+
+    private void SyncSettingsRows()
+    {
+        bool showFormat = currentEngine != DownloadEngine.Gallery;
+        bool showQuality = showFormat && SelectedFormat?.Value is not ("wav" or "flac");
+        format.Visible = formatLabel.Visible = showFormat;
+        quality.Visible = qualityLabel.Visible = showQuality;
+        if (settingsCard is not TableLayoutPanel card)
+            return;
+        card.RowStyles[3].Height = showFormat ? 23 : 0;
+        card.RowStyles[4].Height = showFormat ? 36 : 0;
+        card.RowStyles[5].Height = showQuality ? 23 : 0;
+        card.RowStyles[6].Height = showQuality ? 36 : 0;
+    }
+
+    private FormatPreference Profile(DownloadEngine engine) => profiles.TryGetValue(engine, out var profile) && profile is not null
+        ? profile : new FormatPreference(engine == DownloadEngine.Video ? 1 : 0);
+
+    private void RememberFormat() => profiles[currentEngine] = new FormatPreference(format.SelectedIndex, quality.SelectedIndex);
+
+    private string[] Entries() => links.Text.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
+    private static bool TryLink(string value, out Uri? uri) => Uri.TryCreate(value, UriKind.Absolute, out uri)
+        && uri.Scheme is "http" or "https" && uri.Host.Length > 0 && uri.UserInfo.Length == 0;
+
+    private static DownloadEngine Route(Uri uri) => uri.Host.Equals("open.spotify.com", StringComparison.OrdinalIgnoreCase)
+        || uri.Host.Equals("spotify.link", StringComparison.OrdinalIgnoreCase) ? DownloadEngine.Music : DownloadEngine.Video;
+
+    private DownloadOptions Options(DownloadEngine engine)
+    {
+        if (engine == DownloadEngine.Gallery)
+            return new(engine, folder.Text, "Images") { GalleryRange = settings.GalleryRange, Metadata = settings.GalleryMetadata };
+        Choice[] formats = engine == DownloadEngine.Music ? MusicFormats : VideoFormats;
+        var profile = Profile(engine);
+        Choice choice = formats[Math.Clamp(profile.Format, 0, formats.Length - 1)];
+        var qualities = choice.Audio ? AudioQualities : VideoQualities;
+        Choice selected = qualities[Math.Clamp(profile.Quality, 0, qualities.Length - 1)];
+        return new DownloadOptions(engine, folder.Text, choice.Label)
+        {
+            Container = choice.Value, Audio = choice.Audio, Height = choice.Audio ? null : selected.Value,
+            AudioQuality = choice.Audio && choice.Value is not ("flac" or "wav") ? selected.Value : null,
+            Playlist = settings.Playlist, PlaylistItems = settings.Playlist ? settings.PlaylistItems : null,
+            Captions = settings.Captions, Languages = string.IsNullOrWhiteSpace(settings.Languages) ? "en.*" : settings.Languages,
+            Thumbnail = settings.Thumbnail, Cover = settings.Cover && SupportsCover(choice.Value), Metadata = settings.Metadata,
+            Provider = OptionsWindow.ProviderValue(settings.Provider), Lyrics = settings.Lyrics
+        };
+    }
+
+    private async Task AddAndMaybeStartAsync(bool runNow)
+    {
+        if (runNow && operation is not null)
+            return;
+        RememberFormat();
+        var existing = jobs.Where(job => job.State is JobState.Queued or JobState.Downloading)
+            .Select(job => (job.Uri, job.Options)).ToHashSet();
+        var invalid = new List<string>();
+        int added = 0, duplicate = 0;
+        foreach (string entry in Entries())
+        {
+            if (!TryLink(entry, out Uri? url))
+            {
+                invalid.Add(entry);
+                continue;
+            }
+            var options = Options(mode.SelectedIndex == 0 ? Route(url!) : currentEngine);
+            if (existing.Add((url!, options)))
+            {
+                jobs.Add(new DownloadJob(url!, options));
+                added++;
+            }
+            else
+                duplicate++;
+        }
+        links.Text = string.Join(Environment.NewLine, invalid);
+        RefreshQueue();
+        string feedback = $"{added} added";
+        if (duplicate > 0)
+            feedback += $" · {duplicate} already queued";
+        if (invalid.Count > 0)
+            feedback += $" · {invalid.Count} invalid links left in the box";
+        Say(feedback, invalid.Count > 0 && added == 0);
+        if (runNow && added + duplicate > 0)
+            await RunQueueAsync();
+    }
+
+    private async Task RunQueueAsync()
     {
         if (operation is not null)
             return;
         using var cancellation = new CancellationTokenSource();
         operation = cancellation;
-        Refresh();
+        int complete = 0, failed = 0;
+        RefreshButtons();
+        outputTimer.Start();
         try
         {
-            while (!cancellation.IsCancellationRequested && queue.FirstOrDefault(job => job.State == "Queued") is DownloadJob job)
+            while (!cancellation.IsCancellationRequested
+                && jobs.FindIndex(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine)) is int index && index >= 0)
             {
+                var job = jobs[index];
                 running = job;
-                job.State = "Downloading";
-                job.Activity.Clear();
-                job.FilePath = null;
+                job.State = JobState.Downloading;
+                job.Detail = "Reading the link…";
+                job.ClearActivity();
                 job.Percent = 0;
-                job.Detail = "Fetching media information…";
-                QueueList.SelectedItem = job;
-                QueueList.ScrollIntoView(job);
-                Refresh();
+                job.FilePath = null;
+                queue.CurrentCell = queue.Rows[index].Cells[0];
+                ChangedJob();
                 try
                 {
-                    if (!Tools.IsReady(job.Options.Engine))
-                    {
-                        job.State = "Failed";
-                        job.Detail = $"Locate {Tools.Label(job.Options.Engine)} in Tool paths, then retry.";
-                        continue;
-                    }
                     Directory.CreateDirectory(job.Options.Folder);
-                    int code = await Tools.DownloadMediaAsync(job.Uri, job.Options, line =>
-                        Dispatcher.BeginInvoke(new Action(() => Report(job, line))), cancellation.Token);
-                    if (code != 0)
+                    int code = await Tools.DownloadMediaAsync(job.Uri, job.Options, output.Add, cancellation.Token);
+                    DrainOutput();
+                    if (code == 0)
                     {
-                        job.State = "Failed";
-                        job.Detail = $"{Tools.Label(job.Options.Engine)} exited with code {code}. Open Activity for details.";
-                        continue;
+                        job.State = JobState.Complete;
+                        job.Percent = 100;
+                        job.Detail = job.FilePath is string path ? Path.GetFileName(path) : "Saved in the selected folder.";
+                        job.FinishActivity();
+                        complete++;
                     }
-                    job.State = "Complete";
-                    job.Percent = 100;
-                    job.Detail = job.FilePath is string path ? Path.GetFileName(path) : "Saved to the chosen folder.";
+                    else
+                    {
+                        job.State = JobState.Failed;
+                        job.Detail = $"{Tools.Label(job.Options.Engine)} exited with code {code}. Select Activity for details.";
+                        failed++;
+                    }
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                 {
-                    job.State = "Stopped";
-                    job.Detail = "Retry to resume where yt-dlp can.";
+                    DrainOutput();
+                    job.State = JobState.Stopped;
+                    job.Detail = "Select Retry to resume where the engine can.";
                 }
-                catch (Exception exception) when (IsOperationError(exception))
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception)
                 {
-                    job.State = "Failed";
+                    DrainOutput();
+                    job.State = JobState.Failed;
                     job.Detail = exception.Message;
                     job.AppendActivity(exception.Message);
+                    failed++;
                 }
+                ChangedJob();
             }
-            Status(cancellation.IsCancellationRequested ? "Queue stopped. Remaining links are still queued." : "Queue finished.");
+            string[] missing = jobs.Where(job => job.State == JobState.Queued && !Tools.IsReady(job.Options.Engine))
+                .Select(job => Tools.Label(job.Options.Engine)).Distinct().ToArray();
+            if (cancellation.IsCancellationRequested)
+                Say("Queue paused. Use Start queue for the remaining links, or Retry for the stopped download.");
+            else if (missing.Length > 0)
+                Say($"Some links are waiting for {string.Join(", ", missing)}. Open Tool paths.", bad: true);
+            else
+                Say($"{complete} finished{(failed > 0 ? $" · {failed} failed. Select a failed row and open Activity." : ".")}", failed > 0);
         }
         finally
         {
-            EndOperation();
+            outputTimer.Stop();
+            running = null;
+            operation = null;
+            RefreshButtons();
+            if (closeRequested)
+                Close();
         }
     }
 
-    private void Report(DownloadJob job, string line)
+    private void DrainOutput()
     {
-        if (line.StartsWith("DESKTOP_TITLE|", StringComparison.Ordinal))
+        if (running is not DownloadJob job)
+            return;
+        var messages = output.Take();
+        foreach (string line in messages.Log)
+            job.AppendActivity(line);
+        if (messages.Title is string title && Unquote(title) is string resolvedTitle)
+            job.Title = resolvedTitle;
+        if (messages.Path is string path && Unquote(path) is string file && Path.IsPathFullyQualified(file))
+            job.FilePath = file;
+        if (messages.Progress is string progress)
         {
-            if (ReadJsonString(line[14..]) is string title && title.Length > 0)
-                job.Title = title;
-            return;
+            string[] fields = progress.Split('|');
+            if (double.TryParse(fields[0].Trim().TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out double percent)
+                && double.IsFinite(percent))
+                job.Percent = (int)Math.Clamp(percent, 0, 100);
+            job.Detail = string.Join(" · ", fields.Select(field => field.Trim()).Where(field => field is not ("NA" or "")));
         }
-        if (line.StartsWith("DESKTOP_FILE|", StringComparison.Ordinal))
+        else if (messages.Log.Length > 0)
         {
-            if (ReadJsonString(line[13..]) is string path && Path.IsPathFullyQualified(path))
-                job.FilePath = path;
-            return;
+            job.Detail = messages.Log[^1];
         }
-        if (line.StartsWith("DESKTOP_PROGRESS|", StringComparison.Ordinal))
+        if (messages.Title is not null || messages.Progress is not null || messages.Log.Length > 0)
         {
-            if (job.State != "Downloading")
-                return;
-            string[] fields = line.Split('|');
-            if (fields.Length != 4)
-                return;
-            if (double.TryParse(fields[1].Trim().TrimEnd('%'), NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
-                && double.IsFinite(value))
-                job.Percent = Math.Clamp(value, 0, 100);
-            string[] details = fields.Skip(1).Select(field => field.Trim())
-                .Where(field => field.Length > 0 && field is not ("NA" or "Unknown")).ToArray();
-            if (details.Length > 0)
-                job.Detail = string.Join("  ·  ", details);
-            return;
+            InvalidateJob();
+            Say($"{job.Title} · {job.Detail}");
         }
-        job.AppendActivity(line);
-        if (job.State != "Downloading")
-            return;
-        if (job.Options.Engine != DownloadEngine.Video && !string.IsNullOrWhiteSpace(line))
-            job.Detail = line.Length <= 180 ? line : line[..180];
-        else if (line.StartsWith("[Merger]", StringComparison.Ordinal) || line.StartsWith("[ExtractAudio]", StringComparison.Ordinal))
-            job.Detail = "Finishing the media file…";
     }
 
-    private static string? ReadJsonString(string value)
+    private static string? Unquote(string value)
     {
         try { return JsonSerializer.Deserialize<string>(value); }
         catch (JsonException) { return null; }
     }
 
-    private void EndOperation()
+    private static bool CanRetry(DownloadJob job) => job.State is JobState.Stopped or JobState.Failed;
+
+    private static string JobStatus(DownloadJob job) => job.State switch
     {
-        running = null;
-        operation = null;
-        Refresh();
-        if (closeWhenFinished)
-            Close();
+        JobState.Queued when !Tools.IsReady(job.Options.Engine) => "Tool missing",
+        JobState.Downloading when job.Percent > 0 => $"{job.Percent}%",
+        _ => job.State.ToString()
+    };
+
+    private void InvalidateJob()
+    {
+        if ((uint)runningRow < (uint)queue.RowCount && jobs[runningRow] == running)
+            queue.InvalidateRow(runningRow);
+        else if (running is not null && (runningRow = jobs.IndexOf(running)) >= 0)
+            queue.InvalidateRow(runningRow);
     }
 
-    private void Refresh()
+    private void ChangedJob()
     {
-        bool ready = Tools.IsReady(SelectedEngine);
+        InvalidateJob();
+        RefreshButtons();
+    }
+
+    private void RefreshQueue()
+    {
+        int selected = queue.CurrentCell?.RowIndex ?? 0;
+        queue.RowCount = jobs.Count;
+        if (jobs.Count != 0)
+            queue.CurrentCell = queue.Rows[Math.Min(selected, jobs.Count - 1)].Cells[0];
+        queue.Invalidate();
+        RefreshButtons();
+    }
+
+    private void RefreshButtons()
+    {
         bool idle = operation is null;
-        ToolsBadge.Text = ready ? "Engine found" : "Engine missing";
-        ToolPathsButton.IsEnabled = idle;
-        StartButton.IsEnabled = idle && queue.Any(job => job.State == "Queued" && Tools.IsReady(job.Options.Engine));
-        CancelButton.IsEnabled = !idle && operation?.IsCancellationRequested == false;
-        ClearButton.IsEnabled = queue.Any(job => job.State is "Complete" or "Failed" or "Stopped");
-        var selected = QueueList.SelectedItem as DownloadJob;
-        RetryButton.IsEnabled = selected?.State is "Failed" or "Stopped";
-        RemoveButton.IsEnabled = selected is not null && selected != running;
-        DetailsButton.IsEnabled = selected is not null;
-        OpenButton.IsEnabled = selected?.State == "Complete";
-        EmptyQueue.Visibility = queue.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        QueueCount.Text = $"{queue.Count(job => job.State == "Queued")} queued · {queue.Count(job => job.State == "Complete")} complete";
+        bool hasInput = links.TextLength > 0;
+        download.Enabled = idle && hasInput;
+        add.Enabled = hasInput;
+        tools.Enabled = advanced.Enabled = idle;
+        start.Enabled = idle && jobs.Any(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine));
+        stop.Enabled = !idle && operation?.IsCancellationRequested == false;
+        if (Selected is DownloadJob selected)
+        {
+            retry.Enabled = idle && CanRetry(selected) && Tools.IsReady(selected.Options.Engine);
+            remove.Enabled = selected != running;
+            open.Enabled = selected.State == JobState.Complete;
+        }
+        else
+            retry.Enabled = open.Enabled = remove.Enabled = false;
+        details.Enabled = Selected is not null;
+        clear.Enabled = jobs.Any(job => job.State == JobState.Complete);
+        empty.Visible = jobs.Count == 0;
+        counter.Text = $"{jobs.Count(job => job.State == JobState.Queued)} queued · {jobs.Count(job => job.State == JobState.Complete)} done";
     }
 
-    private void Cancel_Click(object sender, RoutedEventArgs e)
+    private void ShowActivity()
     {
-        operation?.Cancel();
-        Status("Stopping…");
-        Refresh();
-    }
-
-    private void Retry_Click(object sender, RoutedEventArgs e)
-    {
-        if (QueueList.SelectedItem is not DownloadJob job || job.State is not ("Stopped" or "Failed"))
+        if (Selected is not DownloadJob job)
             return;
-        job.State = "Queued";
-        job.Detail = job.Options.Summary;
-        job.Percent = 0;
-        Status("Link queued for retry.");
-        Refresh();
+        string activity = string.Join(Environment.NewLine, job.Activity);
+        using var viewer = new Form { Text = "Download activity", ClientSize = new Size(620, 340),
+            StartPosition = FormStartPosition.CenterParent, MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false };
+        Ui.Style(viewer);
+        var text = Ui.Input("Download activity", multiline: true);
+        text.Dock = DockStyle.Fill;
+        text.ReadOnly = true;
+        text.Text = string.IsNullOrEmpty(activity) ? job.Detail : job.Detail + Environment.NewLine + Environment.NewLine + activity;
+        viewer.Controls.Add(text);
+        viewer.ShowDialog(this);
     }
 
-    private void Remove_Click(object sender, RoutedEventArgs e)
+    private void ShowFiles()
     {
-        if (QueueList.SelectedItem is DownloadJob job && job != running)
-            queue.Remove(job);
-        Refresh();
-    }
-
-    private void Clear_Click(object sender, RoutedEventArgs e)
-    {
-        foreach (DownloadJob job in queue.Where(job => job.State is "Complete" or "Failed" or "Stopped").ToArray())
-            queue.Remove(job);
-        Refresh();
-    }
-
-    private void Queue_SelectionChanged(object sender, SelectionChangedEventArgs e) => Refresh();
-
-    private void Open_Click(object sender, RoutedEventArgs e)
-    {
-        if (QueueList.SelectedItem is not DownloadJob job)
+        if (Selected is not DownloadJob job)
             return;
         if (job.FilePath is not string path || !File.Exists(path))
         {
-            OpenPath(job.Options.Folder);
+            OpenFolder(job.Options.Folder);
             return;
         }
-        var explorer = new ProcessStartInfo(Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
+        var explorer = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"));
         explorer.ArgumentList.Add($"/select,{path}");
         try { Process.Start(explorer)?.Dispose(); }
-        catch (Exception exception) when (IsOperationError(exception)) { Status(exception.Message); }
+        catch (Win32Exception exception) { Say(exception.Message, true); }
     }
 
-    private void Details_Click(object sender, RoutedEventArgs e)
-    {
-        if (QueueList.SelectedItem is not DownloadJob job)
-            return;
-        string[] lines = job.Activity.ToArray();
-        var viewer = new Window
-        {
-            Owner = this, Title = "Download activity",
-            Width = 780, Height = 450, MinWidth = 400, MinHeight = 260,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Background = Background, Foreground = Foreground
-        };
-        viewer.Content = new TextBox
-        {
-            Margin = new Thickness(16), IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-            Text = lines.Length == 0 ? "No activity recorded yet." : string.Join(Environment.NewLine, lines),
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas"),
-            Background = (Brush)FindResource("Field"), Foreground = Foreground,
-            Padding = new Thickness(12), VerticalContentAlignment = VerticalAlignment.Top
-        };
-        viewer.ShowDialog();
-    }
-
-    private void Paste_Click(object sender, RoutedEventArgs e)
+    private void OpenFolder(string path)
     {
         try
         {
-            if (Clipboard.ContainsText())
-                AppendLinks(Clipboard.GetText());
-            else
-                Status("No text found on the clipboard.");
+            Directory.CreateDirectory(path);
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
         }
-        catch (ExternalException exception) { Status(exception.Message); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            Say(exception.Message, true);
+        }
     }
 
-    private void AppendLinks(string text)
+    private void Paste(string text)
     {
         if (!string.IsNullOrWhiteSpace(text))
-            LinkInput.Text = string.Join(Environment.NewLine, new[] { LinkInput.Text.Trim(), text.Trim() }
-                .Where(value => value.Length > 0));
-        LinkInput.Focus();
-        LinkInput.CaretIndex = LinkInput.Text.Length;
+            links.AppendText((links.TextLength == 0 ? "" : Environment.NewLine) + text.Trim());
+        links.Focus();
     }
 
-    private void Links_DragOver(object sender, DragEventArgs e)
+    private void Say(string message, bool bad = false)
     {
-        e.Effects = e.Data.GetDataPresent(DataFormats.UnicodeText) ? DragDropEffects.Copy : DragDropEffects.None;
-        e.Handled = true;
+        status.ForeColor = bad ? Ui.Error : Ui.Muted;
+        status.Text = message;
     }
 
-    private void Links_Drop(object sender, DragEventArgs e)
+    protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (e.Data.GetData(DataFormats.UnicodeText) is string text)
-            AppendLinks(text);
-        e.Handled = true;
-    }
-
-    private void Browse_Click(object sender, RoutedEventArgs e)
-    {
-        var picker = new OpenFolderDialog { Title = "Choose a download folder", InitialDirectory = FolderBox.Text };
-        if (picker.ShowDialog(this) == true)
-            FolderBox.Text = picker.FolderName;
-    }
-
-    private void Folder_Click(object sender, RoutedEventArgs e)
-    {
-        try
-        {
-            Directory.CreateDirectory(FolderBox.Text);
-            OpenPath(FolderBox.Text);
-        }
-        catch (Exception exception) when (IsOperationError(exception)) { Status(exception.Message); }
-    }
-
-    private void OpenPath(string path)
-    {
-        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception exception) when (IsOperationError(exception)) { Status(exception.Message); }
-    }
-
-    private void Format_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (QualityBox is null || FormatBox.SelectedItem is not Choice format)
-            return;
-        var choices = format.IsAudio ? AudioQualities : Qualities;
-        bool fixedQuality = format.Value is "wav" or "flac";
-        QualityLabel.Text = format.IsAudio ? "Audio bitrate" : "Video resolution";
-        QualityBox.IsEnabled = !fixedQuality;
-        CoverBox.IsEnabled = format.Value is "mp4" or "mkv" or "mp3" or "m4a" or "opus" or "flac";
-        if (fixedQuality || QualityBox.ItemsSource != choices)
-        {
-            QualityBox.ItemsSource = choices;
-            QualityBox.SelectedIndex = 0;
-        }
-    }
-
-    private void Engine_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (FormatPanel is null)
-            return;
-        DownloadEngine engine = SelectedEngine;
-        FormatPanel.Visibility = engine == DownloadEngine.Gallery ? Visibility.Collapsed : Visibility.Visible;
-        VideoOptions.Visibility = engine == DownloadEngine.Video ? Visibility.Visible : Visibility.Collapsed;
-        MusicOptions.Visibility = engine == DownloadEngine.Music ? Visibility.Visible : Visibility.Collapsed;
-        GalleryOptions.Visibility = engine == DownloadEngine.Gallery ? Visibility.Visible : Visibility.Collapsed;
-        FormatBox.ItemsSource = engine == DownloadEngine.Music ? MusicFormats : Formats;
-        FormatBox.SelectedIndex = 0;
-        Refresh();
-    }
-
-    private void ToolPaths_Click(object sender, RoutedEventArgs e)
-    {
-        if (operation is not null)
-            return;
-        new ToolPathsWindow(this).ShowDialog();
-        Status(Tools.IsReady(SelectedEngine) ? "Ready to add links." : $"Locate {Tools.Label(SelectedEngine)} in Tool paths.");
-        Refresh();
-    }
-
-    private void Advanced_Click(object sender, RoutedEventArgs e)
-    {
-        if (operation is not null)
-        {
-            Status("Stop the active operation before opening Advanced options.");
-            return;
-        }
-        new EngineWindow(this, SelectedEngine, FolderBox.Text).ShowDialog();
-    }
-
-    private void Playlist_Changed(object sender, RoutedEventArgs e)
-    {
-        if (PlaylistItemsBox is not null)
-            PlaylistItemsBox.IsEnabled = PlaylistBox.IsChecked == true;
-    }
-
-    private void Captions_Changed(object sender, RoutedEventArgs e)
-    {
-        if (LanguageBox is not null)
-            LanguageBox.IsEnabled = CaptionsBox.IsChecked == true;
-    }
-
-    protected override void OnClosing(CancelEventArgs e)
-    {
-        base.OnClosing(e);
         if (operation is not null)
         {
             e.Cancel = true;
-            closeWhenFinished = true;
+            closeRequested = true;
             operation.Cancel();
             return;
         }
-        new DesktopSettings(FolderBox.Text, FormatBox.SelectedIndex, QualityBox.SelectedIndex, PlaylistBox.IsChecked == true,
-            CaptionsBox.IsChecked == true, LanguageBox.Text, ThumbnailBox.IsChecked == true, MetadataBox.IsChecked == true)
+        SaveSettings();
+        base.OnFormClosing(e);
+    }
+
+    private void SaveSettings()
+    {
+        RememberFormat();
+        settings = settings with { Folder = folder.Text, Engine = (int)currentEngine, Mode = mode.SelectedIndex,
+            Profiles = profiles, EnginePaths = Tools.LinkedPaths() };
+        settings.Save();
+    }
+}
+
+internal sealed class MessageBuffer
+{
+    private readonly Queue<string> log = new(16);
+    private string? title, path, progress;
+
+    internal void Add(string line)
+    {
+        lock (log)
         {
-            Engine = EngineBox.SelectedIndex, Provider = ProviderBox.SelectedIndex,
-            Cover = CoverBox.IsChecked == true, Lyrics = LyricsBox.IsChecked == true,
-            GalleryMetadata = GalleryMetadataBox.IsChecked == true, EnginePaths = Tools.LinkedPaths()
-        }.Save();
-    }
-
-    private void Status(string text) => StatusText.Text = text;
-
-    private static bool IsOperationError(Exception exception) => exception is IOException or UnauthorizedAccessException
-        or OperationCanceledException or Win32Exception;
-}
-
-internal enum DownloadEngine { Video, Music, Gallery }
-
-internal sealed record EngineChoice(DownloadEngine Value, string Label)
-{
-    public override string ToString() => Label;
-}
-
-internal sealed record DownloadOptions(DownloadEngine Engine, string Folder, string FormatLabel)
-{
-    public string Summary => $"{Tools.Label(Engine)} · {FormatLabel}";
-    public string? Container { get; init; }
-    public bool Audio { get; init; }
-    public string? AudioQuality { get; init; }
-    public string? Height { get; init; }
-    public bool Playlist { get; init; }
-    public string? PlaylistItems { get; init; }
-    public bool Captions { get; init; }
-    public string Languages { get; init; } = "en.*";
-    public bool Thumbnail { get; init; }
-    public bool Cover { get; init; }
-    public bool Metadata { get; init; }
-    public string? Provider { get; init; }
-    public bool Lyrics { get; init; }
-    public string? GalleryRange { get; init; }
-}
-
-internal sealed class DownloadJob(Uri uri, DownloadOptions options) : INotifyPropertyChanged
-{
-    private string title = uri.Host + uri.AbsolutePath;
-    private string state = "Queued";
-    private string detail = options.Summary;
-    private double percent;
-
-    public Uri Uri { get; } = uri;
-    public string Address => Uri.AbsoluteUri;
-    public DownloadOptions Options { get; } = options;
-    public string? FilePath { get; set; }
-    public Queue<string> Activity { get; } = new();
-
-    public string Title { get => title; set => Set(ref title, value); }
-    public string State { get => state; set => Set(ref state, value); }
-    public string Detail { get => detail; set => Set(ref detail, value); }
-    public double Percent { get => percent; set => Set(ref percent, value); }
-
-    public event PropertyChangedEventHandler? PropertyChanged;
-
-    public void AppendActivity(string line)
-    {
-        if (Activity.Count == 300)
-            Activity.Dequeue();
-        Activity.Enqueue(line);
-    }
-
-    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
-    {
-        if (EqualityComparer<T>.Default.Equals(field, value))
-            return;
-        field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
-    }
-}
-
-internal sealed record DesktopSettings(string Folder, int Format, int Quality, bool Playlist, bool Captions,
-    string Languages, bool Thumbnail, bool Metadata)
-{
-    private static readonly string FilePath = Path.Combine(Tools.DataDirectory, "settings.json");
-    public int Engine { get; init; }
-    public int Provider { get; init; }
-    public bool Cover { get; init; }
-    public bool Lyrics { get; init; }
-    public bool GalleryMetadata { get; init; }
-    public Dictionary<string, string>? EnginePaths { get; init; }
-
-    public static DesktopSettings Load()
-    {
-        try
-        {
-            if (File.Exists(FilePath) && JsonSerializer.Deserialize<DesktopSettings>(File.ReadAllText(FilePath)) is DesktopSettings saved
-                && !string.IsNullOrWhiteSpace(saved.Folder))
-                return saved;
+            if (line.StartsWith("DESKTOP_PROGRESS|", StringComparison.Ordinal))
+                progress = line[17..];
+            else if (line.StartsWith("DESKTOP_TITLE|", StringComparison.Ordinal))
+                title = line[14..];
+            else if (line.StartsWith("DESKTOP_FILE|", StringComparison.Ordinal))
+                path = line[13..];
+            else
+            {
+                if (log.Count == 64)
+                    log.Dequeue();
+                log.Enqueue(line.Length <= 600 ? line : line[..600]);
+            }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException) { }
-        return new DesktopSettings(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
-            0, 0, false, false, "en.*", false, false);
     }
 
-    public void Save()
+    internal (string? Title, string? Path, string? Progress, string[] Log) Take()
     {
-        string staging = Path.Combine(Tools.DataDirectory, $"{Guid.NewGuid():N}.tmp");
-        try
+        lock (log)
         {
-            Directory.CreateDirectory(Tools.DataDirectory);
-            File.WriteAllText(staging, JsonSerializer.Serialize(this));
-            File.Move(staging, FilePath, overwrite: true);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            try { File.Delete(staging); }
-            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+            var messages = (title, path, progress, log.ToArray());
+            title = path = progress = null;
+            log.Clear();
+            return messages;
         }
     }
 }
