@@ -43,6 +43,7 @@ internal sealed class MainWindow : Form
     private readonly Label formatLabel = Ui.Label("Format");
     private readonly Label qualityLabel = Ui.Label("Video resolution");
     private readonly TextBox folder = Ui.Input("Save folder");
+    private readonly CheckBox reviewTags = new() { Text = "Review music tags before downloading", AutoSize = true };
     private readonly Label status = Ui.Label("", muted: true);
     private readonly Label counter = Ui.Label("", muted: true);
     private readonly Label empty = Ui.Label("Paste a link above to start.", muted: true);
@@ -225,9 +226,9 @@ internal sealed class MainWindow : Form
 
     private Control OptionsCard()
     {
-        var card = Card(11, new Padding(0, 0, 0, 0));
+        var card = Card(12, new Padding(0, 0, 0, 0));
         settingsCard = card;
-        foreach (int height in new[] { 30, 23, 36, 23, 36, 23, 36, 23, 30, 42, 42 })
+        foreach (int height in new[] { 30, 23, 36, 23, 36, 23, 36, 23, 30, 39, 28, 39 })
             card.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         var title = Ui.Label("Download settings");
         title.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
@@ -259,7 +260,8 @@ internal sealed class MainWindow : Form
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 settings = dialog.Settings;
         };
-        card.Controls.Add(more, 0, 10);
+        card.Controls.Add(reviewTags, 0, 10);
+        card.Controls.Add(more, 0, 11);
         SyncSettingsRows();
         return card;
     }
@@ -404,14 +406,17 @@ internal sealed class MainWindow : Form
     {
         bool showFormat = currentEngine != DownloadEngine.Gallery;
         bool showQuality = showFormat && SelectedFormat?.Value is not ("wav" or "flac");
+        bool showTags = currentEngine == DownloadEngine.Video && MusicTagWriter.Supports(SelectedFormat?.Value);
         format.Visible = formatLabel.Visible = showFormat;
         quality.Visible = qualityLabel.Visible = showQuality;
+        reviewTags.Visible = showTags;
         if (settingsCard is not TableLayoutPanel card)
             return;
         card.RowStyles[3].Height = showFormat ? 23 : 0;
         card.RowStyles[4].Height = showFormat ? 36 : 0;
         card.RowStyles[5].Height = showQuality ? 23 : 0;
         card.RowStyles[6].Height = showQuality ? 36 : 0;
+        card.RowStyles[10].Height = showTags ? 28 : 0;
     }
 
     private FormatPreference Profile(DownloadEngine engine) => profiles.TryGetValue(engine, out var profile) && profile is not null
@@ -453,34 +458,59 @@ internal sealed class MainWindow : Form
             return;
         RememberFormat();
         var existing = jobs.Where(job => job.State is JobState.Queued or JobState.Downloading)
-            .Select(job => (job.Uri, job.Options)).ToHashSet();
+            .Select(job => (job.Uri, job.Options with { Tags = null })).ToHashSet();
         var invalid = new List<string>();
+        var remaining = new List<string>();
+        string? blocked = null;
+        bool cancelled = false;
         int added = 0, duplicate = 0;
-        foreach (string entry in Entries())
+        string[] entries = Entries();
+        for (int index = 0; index < entries.Length; index++)
         {
+            string entry = entries[index];
             if (!TryLink(entry, out Uri? url))
             {
                 invalid.Add(entry);
                 continue;
             }
             var options = Options(mode.SelectedIndex == 0 ? Route(url!) : currentEngine);
-            if (existing.Add((url!, options)))
+            if (!existing.Add((url!, options)))
             {
-                jobs.Add(new DownloadJob(url!, options));
-                added++;
-            }
-            else
                 duplicate++;
+                continue;
+            }
+            if (reviewTags.Checked && options.Engine == DownloadEngine.Video && MusicTagWriter.Supports(options.Container))
+            {
+                if (Tools.Executable("ffmpeg") is null || !Tools.IsReady(DownloadEngine.Video))
+                {
+                    blocked = "Open Tool paths to locate yt-dlp and FFmpeg before using the music tags editor.";
+                    remaining.AddRange(entries.Skip(index));
+                    break;
+                }
+                using var editor = new MusicTagsWindow(url!);
+                var decision = editor.ShowDialog(this);
+                if (decision != DialogResult.OK && decision != DialogResult.Ignore)
+                {
+                    cancelled = true;
+                    remaining.AddRange(entries.Skip(index));
+                    break;
+                }
+                if (decision == DialogResult.OK && editor.Tags is MusicTags tags)
+                    options = options with { Tags = tags, Playlist = false, PlaylistItems = null };
+            }
+            jobs.Add(new DownloadJob(url!, options));
+            added++;
         }
-        links.Text = string.Join(Environment.NewLine, invalid);
+        links.Text = string.Join(Environment.NewLine, invalid.Concat(remaining));
         RefreshQueue();
         string feedback = $"{added} added";
         if (duplicate > 0)
             feedback += $" · {duplicate} already queued";
         if (invalid.Count > 0)
             feedback += $" · {invalid.Count} invalid links left in the box";
-        Say(feedback, invalid.Count > 0 && added == 0);
-        if (runNow && added + duplicate > 0)
+        Say(blocked ?? (cancelled ? $"{feedback} · Remaining links kept in the box." : feedback),
+            blocked is not null || invalid.Count > 0 && added == 0);
+        if (runNow && !cancelled && blocked is null && added + duplicate > 0)
             await RunQueueAsync();
     }
 
@@ -514,9 +544,18 @@ internal sealed class MainWindow : Form
                     DrainOutput();
                     if (code == 0)
                     {
+                        string? tagNote = null;
+                        if (job.Options.Tags is MusicTags tags)
+                        {
+                            if (job.FilePath is not string audio)
+                                throw new IOException("yt-dlp did not report the audio file. The download was kept.");
+                            Say("Embedding music tags and artwork…");
+                            tagNote = await MusicTagWriter.WriteAsync(audio, job.Options.Folder, tags, output.Add, cancellation.Token);
+                            DrainOutput();
+                        }
                         job.State = JobState.Complete;
                         job.Percent = 100;
-                        job.Detail = job.FilePath is string path ? Path.GetFileName(path) : "Saved in the selected folder.";
+                        job.Detail = tagNote ?? (job.FilePath is string path ? Path.GetFileName(path) : "Saved in the selected folder.");
                         job.FinishActivity();
                         complete++;
                     }

@@ -1,0 +1,78 @@
+using System.Diagnostics;
+using System.Drawing.Imaging;
+using System.Text.Json;
+using YtDlpDesktop;
+
+const string source = """
+    {"title":"Example Artist - Example Song (Official Audio)","release_date":"20250401"}
+    """;
+MusicTags parsed = MusicLookup.ReadSource(source);
+if (parsed.Title != "Example Song" || parsed.Artist != "Example Artist" || parsed.Year != "2025")
+    throw new InvalidOperationException("The source title, artist, and year were not parsed.");
+
+var work = Directory.CreateTempSubdirectory("yt-dlp-tagging-smoke-");
+try
+{
+    string cover = Path.Combine(work.FullName, "cover.png");
+    using (var image = new Bitmap(64, 64))
+    {
+        using var drawing = Graphics.FromImage(image);
+        drawing.Clear(Color.MediumAquamarine);
+        image.Save(cover, ImageFormat.Png);
+    }
+    var tags = new MusicTags("Test Song café", "Track Artist", "Album Artist", "Test Album", "7", "2025",
+        "Jazz", new CoverChoice(LocalPath: cover));
+    foreach (var (format, encoder) in new[] { ("mp3", "libmp3lame"), ("m4a", "aac"), ("flac", "flac"), ("opus", "libopus") })
+    {
+        string file = Path.Combine(work.FullName, $"track.{format}");
+        await RunAsync("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3", "-c:a", encoder, file);
+        string AudioHash() => RunAsync("ffmpeg", "-v", "error", "-i", file, "-map", "0:a", "-c", "copy",
+            "-f", "hash", "-hash", "sha256", "-").GetAwaiter().GetResult();
+        string before = AudioHash();
+        string? note = await MusicTagWriter.WriteAsync(file, work.FullName, tags, Console.WriteLine, CancellationToken.None);
+        if (note is not null || before != AudioHash())
+            throw new InvalidOperationException($"{format}: missing cover or changed audio packets");
+
+        using var probe = JsonDocument.Parse(await RunAsync("ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", file));
+        var streams = probe.RootElement.GetProperty("streams").EnumerateArray().ToArray();
+        var audio = streams.Single(stream => stream.GetProperty("codec_type").GetString() == "audio");
+        var actual = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        foreach (var objectWithTags in new[] { probe.RootElement.GetProperty("format"), audio })
+            if (objectWithTags.TryGetProperty("tags", out var data))
+                foreach (var entry in data.EnumerateObject())
+                    actual[entry.Name] = entry.Value.GetString();
+        foreach (var (key, expected) in tags.Fields())
+        {
+            string? value = actual.GetValueOrDefault(key);
+            if (key == "track")
+                value ??= actual.GetValueOrDefault("tracknumber");
+            if (value != expected)
+                throw new InvalidOperationException($"{format}: expected {key}={expected}, got {value ?? "(missing)"}.");
+        }
+        if (!streams.Any(stream => stream.GetProperty("disposition").GetProperty("attached_pic").GetInt32() == 1))
+            throw new InvalidOperationException($"{format}: FFprobe did not find embedded artwork.");
+        Console.WriteLine($"{format}: all tags and embedded artwork verified, audio packets unchanged.");
+    }
+}
+finally { work.Delete(recursive: true); }
+
+static async Task<string> RunAsync(string name, params string[] args)
+{
+    using var run = new Process
+    {
+        StartInfo = new ProcessStartInfo(Tools.Executable(name) ?? throw new FileNotFoundException(name))
+        {
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardOutputEncoding = System.Text.Encoding.UTF8
+        }
+    };
+    foreach (string arg in args)
+        run.StartInfo.ArgumentList.Add(arg);
+    run.Start();
+    Task<string> output = run.StandardOutput.ReadToEndAsync();
+    Task<string> error = run.StandardError.ReadToEndAsync();
+    await run.WaitForExitAsync();
+    if (run.ExitCode != 0)
+        throw new InvalidOperationException($"{name}: {await error}");
+    return await output;
+}

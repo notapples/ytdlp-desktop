@@ -27,6 +27,7 @@ internal sealed record DownloadOptions(DownloadEngine Engine, string Folder, str
     public string? Provider { get; init; }
     public bool Lyrics { get; init; }
     public string? GalleryRange { get; init; }
+    public MusicTags? Tags { get; init; }
 }
 
 internal sealed class DownloadJob(Uri uri, DownloadOptions options)

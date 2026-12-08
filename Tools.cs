@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.Json;
 
 namespace YtDlpDesktop;
 
@@ -109,6 +110,37 @@ internal static class Tools
         return RunAsync(start, report, token, input);
     }
 
+    internal static async Task<MusicTags> ReadMusicSourceAsync(Uri url, CancellationToken token)
+    {
+        var start = CreateEngineProcess(DownloadEngine.Video, Path.GetTempPath());
+        foreach (string arg in new[] { "--ignore-config", "--no-cache-dir", "--skip-download", "--no-playlist",
+            "--playlist-items", "1", "--no-colors", "--encoding", "utf-8", "--dump-json" })
+            start.ArgumentList.Add(arg);
+        if (Executable("deno") is string deno)
+            AddOption(start, "--js-runtimes", $"deno:{deno}");
+        start.ArgumentList.Add("--");
+        start.ArgumentList.Add(url.AbsoluteUri);
+        string? json = null;
+        int code = await RunAsync(start, line =>
+        {
+            if (line.StartsWith('{') && line.Length <= 2_000_000)
+                json = line;
+        }, token);
+        if (code != 0 || json is null)
+            throw new IOException("The site did not return track details. Enter a title and artist to look them up.");
+        return MusicLookup.ReadSource(json);
+    }
+
+    internal static Task<int> RunFfmpegAsync(string folder, IEnumerable<string> arguments, Action<string> report,
+        CancellationToken token)
+    {
+        var start = CreateProcess(Executable("ffmpeg") ?? throw new FileNotFoundException(
+            "Locate your FFmpeg executable in Tool paths to embed music tags."), folder);
+        foreach (string argument in arguments)
+            start.ArgumentList.Add(argument);
+        return RunAsync(start, report, token);
+    }
+
     internal static async Task CheckCompanionsAsync(string folder, Action<string> report, CancellationToken token)
     {
         foreach (string name in CompanionNames)
@@ -171,6 +203,9 @@ internal static class Tools
         ];
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
+
+        if (options.Tags is not null)
+            AddOption(start, "--playlist-items", "1");
 
         if (Executable("ffmpeg") is string ffmpeg && Executable("ffprobe") is string ffprobe
             && string.Equals(Path.GetDirectoryName(ffmpeg), Path.GetDirectoryName(ffprobe), StringComparison.OrdinalIgnoreCase))

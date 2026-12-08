@@ -22,6 +22,12 @@ Use the app for media you own or have permission to download.
 
 For playlists, turn on **Include linked playlists** and enter `5:` to start at item 5 or `1,3,5:8` to select specific items. A playlist-only link can still download a playlist. Resolutions depend on the source. spotDL reads Spotify metadata and matches recordings from its audio providers. Selecting a higher bitrate or a lossless output cannot add quality that the source lacks.
 
+## Music tags
+
+Select an MP3, M4A, Opus, or FLAC audio format with yt-dlp and turn on **Review music tags before downloading**. Paste a link and click **Download now** or **Add to queue**. The app reads track details from the source, searches [MusicBrainz](https://musicbrainz.org/), and lets you choose the recording and release. Review the title, artist, album artist, album, track number, release year, and genre. You can type any of those values yourself, use the release's [Cover Art Archive](https://coverartarchive.org/) artwork, or choose a local JPG or PNG.
+
+The editor reviews one track per link. With tags enabled, a playlist-only link downloads its first track. Choose **Keep original tags** to use the download settings as they were. FFmpeg writes the tags and embedded artwork without re-encoding the audio. If cover art is unavailable, the tags are still written. If writing the tags fails, the downloaded audio is kept.
+
 ## Advanced options
 
 Choose **Advanced** to run arguments from the installed version of yt-dlp, spotDL, or gallery-dl. **Engine help** shows that version's options. Enter the operation, switches, values, and links one argument per line. A value containing spaces stays on one line without surrounding quotes. Optional standard input is sent once and closed. The engine runs in the selected save folder and can read or change files according to the arguments you give it.
@@ -41,4 +47,4 @@ dotnet run
 dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish
 ```
 
-The **Windows build** workflow builds a ZIP on pushes to the default branch. To publish a release from GitHub, select **Actions → Windows build → Run workflow**, then enter a new version tag such as `v0.3.0`. Pushing a version tag also publishes a release.
+The **Windows build** workflow builds a ZIP on pushes to the default branch. To publish a release from GitHub, select **Actions → Windows build → Run workflow**, then enter a new version tag such as `v0.4.0`. Pushing a version tag also publishes a release.
