@@ -13,7 +13,8 @@ internal sealed record MusicTags(string Title = "", string Artist = "", string A
             ("track", Track), ("date", Year), ("genre", Genre)];
 }
 
-internal sealed record CoverChoice(string? LocalPath = null, Guid? Release = null, Guid? ReleaseGroup = null);
+internal sealed record CoverChoice(string? LocalPath = null, Guid? Release = null, Guid? ReleaseGroup = null,
+    string? YouTubeVideoId = null);
 
 internal sealed record ReleaseMatch(string RecordingTitle, string RecordingArtist, Guid Recording,
     Guid Release, Guid? ReleaseGroup, string Album, string Year, string Edition)
@@ -25,11 +26,16 @@ internal sealed record ReleaseMatch(string RecordingTitle, string RecordingArtis
 internal static class MusicLookup
 {
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(22) };
+    private static readonly HttpClient CoverHttp = new(new HttpClientHandler { AllowAutoRedirect = false })
+    { Timeout = TimeSpan.FromSeconds(12) };
     private static readonly SemaphoreSlim MusicBrainzLane = new(1);
     private static long lastRequest;
 
-    static MusicLookup() =>
+    static MusicLookup()
+    {
         Http.DefaultRequestHeaders.UserAgent.ParseAdd("yt-dlp-Desktop/0.4 (https://github.com/notapples/ytdlp-desktop)");
+        CoverHttp.DefaultRequestHeaders.UserAgent.ParseAdd("yt-dlp-Desktop/0.5 (https://github.com/notapples/ytdlp-desktop)");
+    }
 
     internal static MusicTags ReadSource(string json)
     {
@@ -48,7 +54,7 @@ internal static class MusicLookup
             }
         }
         track = Regex.Replace(First(track, title),
-            @"\s*[\[(](official (music )?(video|audio)|lyrics?|lyric video|visuali[sz]er|hd|4k)[\])]\s*$",
+            @"\s*[\[(](official (music )?(video|audio)|lyrics?|lyric video|visuali[sz]er|hd|4k|full)[\])]\s*$",
             "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return new MusicTags(track, artist, First(Read(source, "album_artist"), Read(source, "album_artists")), Read(source, "album"),
             Read(source, "track_number"), First(Year(Read(source, "release_year")), Year(Read(source, "release_date"))),
@@ -131,21 +137,53 @@ internal static class MusicLookup
             return true;
         }
 
-        foreach (var (kind, id) in new[] { ("release", choice.Release), ("release-group", choice.ReleaseGroup) })
+        var candidates = new List<Uri>(3);
+        if (choice.Release is Guid release)
+            candidates.Add(new Uri($"https://coverartarchive.org/release/{release:D}/front-500"));
+        if (choice.ReleaseGroup is Guid group)
+            candidates.Add(new Uri($"https://coverartarchive.org/release-group/{group:D}/front-500"));
+        if (choice.YouTubeVideoId is string video)
+            candidates.Add(new Uri($"https://i.ytimg.com/vi/{video}/hqdefault.jpg"));
+        foreach (Uri candidate in candidates)
         {
-            if (id is not Guid mbid)
+            try
+            {
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+                attempt.CancelAfter(TimeSpan.FromSeconds(8));
+                if (await SaveRemoteCoverAsync(candidate, output, maxBytes, attempt.Token))
+                    return true;
+            }
+            catch (Exception error) when (!token.IsCancellationRequested
+                && error is HttpRequestException or IOException or OperationCanceledException) { }
+        }
+        return false;
+    }
+
+    private static async Task<bool> SaveRemoteCoverAsync(Uri url, string output, int maxBytes, CancellationToken token)
+    {
+        for (int hop = 0; hop < 5; hop++)
+        {
+            using var response = await CoverHttp.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, token);
+            if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is Uri location)
+            {
+                var next = new Uri(url, location);
+                if (!IsCoverHost(next.Host) || next.UserInfo.Length > 0 || !next.IsDefaultPort
+                    || next.Scheme is not ("https" or "http"))
+                    return false;
+                url = next.Scheme == "http" ? new UriBuilder(next) { Scheme = "https", Port = -1 }.Uri : next;
                 continue;
-            using var response = await Http.GetAsync($"https://coverartarchive.org/{kind}/{mbid:D}/front-500",
-                HttpCompletionOption.ResponseHeadersRead, token);
-            if (response.StatusCode == HttpStatusCode.NotFound)
-                continue;
-            response.EnsureSuccessStatusCode();
+            }
+            if (!response.IsSuccessStatusCode || response.Content.Headers.ContentType?.MediaType is not ("image/jpeg" or "image/png" or "image/webp"))
+                return false;
             await using var image = await response.Content.ReadAsStreamAsync(token);
             await CopyImageAsync(image, output, maxBytes, token);
             return true;
         }
         return false;
     }
+
+    private static bool IsCoverHost(string host) => host is "coverartarchive.org" or "archive.org" or "i.ytimg.com"
+        || host.EndsWith(".archive.org", StringComparison.OrdinalIgnoreCase);
 
     private static async Task CopyImageAsync(Stream source, string output, int maximum, CancellationToken token)
     {

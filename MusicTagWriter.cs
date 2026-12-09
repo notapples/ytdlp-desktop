@@ -7,6 +7,48 @@ internal static class MusicTagWriter
 {
     internal static bool Supports(string? format) => format is "mp3" or "m4a" or "flac" or "opus";
 
+    internal static string? FindAudio(string? reported, string folder, string? format, string? mediaId)
+    {
+        if (!Supports(format))
+            return null;
+        string extension = "." + format;
+        if (reported is not null && Path.GetExtension(reported).Equals(extension, StringComparison.OrdinalIgnoreCase)
+            && File.Exists(reported))
+            return reported;
+        if (string.IsNullOrEmpty(mediaId))
+            return null;
+        string suffix = $" [{mediaId}]{extension}";
+        string[] matches = Directory.EnumerateFiles(folder)
+            .Where(path => Path.GetFileName(path).EndsWith(suffix, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+        return matches.Length == 1 ? matches[0] : null;
+    }
+
+    internal static string RenameAudio(string file, MusicTags tags, string? mediaId)
+    {
+        if (tags.Title.Length == 0 || string.IsNullOrEmpty(mediaId)
+            || mediaId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            return file;
+        string label = tags.Artist.Length > 0 ? $"{tags.Artist} - {tags.Title}" : tags.Title;
+        var invalid = Path.GetInvalidFileNameChars();
+        label = string.Concat(label.Select(character => invalid.Contains(character) ? '_' : character)).Trim(' ', '.');
+        if (label.Length == 0)
+            return file;
+        if (label.Length > 110)
+            label = label[..110].TrimEnd(' ', '.');
+        string renamed = Path.Combine(Path.GetDirectoryName(file)!, $"{label} [{mediaId}]{Path.GetExtension(file)}");
+        if (string.Equals(file, renamed, StringComparison.OrdinalIgnoreCase))
+            return file;
+        try
+        {
+            File.Move(file, renamed);
+            return renamed;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return file;
+        }
+    }
+
     internal static async Task<string?> WriteAsync(string file, string folder, MusicTags tags, Action<string> report,
         CancellationToken token)
     {
@@ -83,7 +125,8 @@ internal static class MusicTagWriter
             if (extension.Equals(".mp3", StringComparison.OrdinalIgnoreCase))
                 args.AddRange(["-id3v2_version", "3"]);
             foreach (var (key, value) in tags.Fields())
-                args.AddRange([opus ? "-metadata:s:a:0" : "-metadata", $"{key}={value}"]);
+                if (value.Length > 0)
+                    args.AddRange([opus ? "-metadata:s:a:0" : "-metadata", $"{key}={value}"]);
             args.Add(output);
 
             if (await Tools.RunFfmpegAsync(directory, args, report, token) != 0 || !File.Exists(output)

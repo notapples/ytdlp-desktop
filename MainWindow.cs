@@ -572,23 +572,35 @@ internal sealed class MainWindow : Form
                 job.ClearActivity();
                 job.Percent = 0;
                 job.FilePath = null;
+                job.MediaId = null;
                 queue.CurrentCell = queue.Rows[index].Cells[0];
                 ChangedJob();
                 try
                 {
                     Directory.CreateDirectory(job.Options.Folder);
-                    int code = await Tools.DownloadMediaAsync(job.Uri, job.Options, output.Add, cancellation.Token);
+                    string? videoId = job.Options.Tags is null ? null : Tools.YouTubeVideoId(job.Uri);
+                    string? existingAudio = videoId is null ? null
+                        : MusicTagWriter.FindAudio(null, job.Options.Folder, job.Options.Container, videoId);
+                    int code = existingAudio is null
+                        ? await Tools.DownloadMediaAsync(job.Uri, job.Options, output.Add, cancellation.Token) : 0;
                     DrainOutput();
                     if (code == 0)
                     {
                         string? tagNote = null;
                         if (job.Options.Tags is MusicTags tags)
                         {
-                            if (job.FilePath is not string audio)
-                                throw new IOException("yt-dlp did not report the audio file. The download was kept.");
+                            string? mediaId = job.MediaId ?? videoId;
+                            string? audio = existingAudio ?? MusicTagWriter.FindAudio(job.FilePath, job.Options.Folder,
+                                job.Options.Container, mediaId);
+                            if (audio is null)
+                                throw new IOException("Could not identify a single audio file for these tags. The download was kept.");
+                            job.FilePath = audio;
                             Say("Embedding music tags and artwork…");
                             tagNote = await MusicTagWriter.WriteAsync(audio, job.Options.Folder, tags, output.Add, cancellation.Token);
                             DrainOutput();
+                            job.FilePath = MusicTagWriter.RenameAudio(audio, tags, mediaId);
+                            if (tags.Title.Length > 0)
+                                job.Title = tags.Title;
                         }
                         job.State = JobState.Complete;
                         job.Percent = 100;
@@ -650,6 +662,8 @@ internal sealed class MainWindow : Form
             job.Title = resolvedTitle;
         if (messages.Path is string path && Unquote(path) is string file && Path.IsPathFullyQualified(file))
             job.FilePath = file;
+        if (messages.Id is string id)
+            job.MediaId = Unquote(id);
         if (messages.Progress is string progress)
         {
             string[] fields = progress.Split('|');
@@ -813,7 +827,7 @@ internal sealed class MainWindow : Form
 internal sealed class MessageBuffer
 {
     private readonly Queue<string> log = new(16);
-    private string? title, path, progress;
+    private string? title, path, progress, id;
 
     internal void Add(string line)
     {
@@ -825,6 +839,8 @@ internal sealed class MessageBuffer
                 title = line[14..];
             else if (line.StartsWith("DESKTOP_FILE|", StringComparison.Ordinal))
                 path = line[13..];
+            else if (line.StartsWith("DESKTOP_ID|", StringComparison.Ordinal))
+                id = line[11..];
             else
             {
                 if (log.Count == 64)
@@ -834,12 +850,12 @@ internal sealed class MessageBuffer
         }
     }
 
-    internal (string? Title, string? Path, string? Progress, string[] Log) Take()
+    internal (string? Title, string? Path, string? Progress, string? Id, string[] Log) Take()
     {
         lock (log)
         {
-            var messages = (title, path, progress, log.ToArray());
-            title = path = progress = null;
+            var messages = (title, path, progress, id, log.ToArray());
+            title = path = progress = id = null;
             log.Clear();
             return messages;
         }

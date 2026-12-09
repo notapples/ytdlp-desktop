@@ -6,6 +6,7 @@ namespace YtDlpDesktop;
 internal sealed class MusicTagsWindow : Form
 {
     private readonly Uri link;
+    private readonly string? videoId;
     private readonly TextBox title = Field("Song title");
     private readonly TextBox artist = Field("Artist");
     private readonly TextBox albumArtist = Field("Album artist");
@@ -15,6 +16,7 @@ internal sealed class MusicTagsWindow : Form
     private readonly TextBox genre = Field("Genre");
     private readonly ComboBox matches = Ui.Select("MusicBrainz release matches");
     private readonly Button search = Ui.Button("Search MusicBrainz");
+    private readonly Button swap = Ui.Button("Swap title and artist");
     private readonly Button apply = Ui.Button("Use match");
     private readonly Button browse = Ui.Button("Choose cover…");
     private readonly Button clear = Ui.Button("Keep existing cover");
@@ -29,6 +31,9 @@ internal sealed class MusicTagsWindow : Form
     internal MusicTagsWindow(Uri link)
     {
         this.link = link;
+        videoId = Tools.YouTubeVideoId(link);
+        if (videoId is not null)
+            cover = new CoverChoice(YouTubeVideoId: videoId);
         Ui.Style(this);
         Text = "Review music tags";
         ClientSize = new Size(688, 554);
@@ -53,7 +58,7 @@ internal sealed class MusicTagsWindow : Form
         results.Controls.Add(matches, 0, 0);
         results.Controls.Add(apply, 1, 0);
         layout.Controls.Add(results, 0, 2);
-        var find = Ui.Row(search);
+        var find = Ui.Row(search, swap);
         layout.Controls.Add(find, 0, 3);
         var fields = new TableLayoutPanel { ColumnCount = 2, RowCount = 7, Dock = DockStyle.Fill, Margin = Padding.Empty };
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 126));
@@ -108,6 +113,12 @@ internal sealed class MusicTagsWindow : Form
             }
         }, "Reading track details…");
         search.Click += async (_, _) => await RunLookupAsync(SearchAsync, "Searching MusicBrainz…");
+        swap.Click += (_, _) =>
+        {
+            (title.Text, artist.Text) = (artist.Text, title.Text);
+            matches.Items.Clear();
+            status.Text = "Title and artist swapped. Search again or use your edited tags.";
+        };
         matches.SelectedIndexChanged += (_, _) => apply.Enabled = !busy && matches.SelectedItem is ReleaseMatch;
         apply.Click += async (_, _) =>
         {
@@ -134,6 +145,7 @@ internal sealed class MusicTagsWindow : Form
         save.Click += (_, _) => Confirm();
         FormClosing += (_, _) => cancellation.Cancel();
         Disposed += (_, _) => cancellation.Dispose();
+        ShowCover();
         SetBusy(false);
     }
 
@@ -179,7 +191,7 @@ internal sealed class MusicTagsWindow : Form
     private void SetBusy(bool value)
     {
         busy = value;
-        search.Enabled = save.Enabled = matches.Enabled = browse.Enabled = !value;
+        search.Enabled = swap.Enabled = save.Enabled = matches.Enabled = browse.Enabled = !value;
         foreach (var editor in new[] { title, artist, albumArtist, album, track, year, genre })
             editor.ReadOnly = value;
         apply.Enabled = !value && matches.SelectedItem is ReleaseMatch;
@@ -201,14 +213,16 @@ internal sealed class MusicTagsWindow : Form
         FillKnown(year, tags.Year);
         FillKnown(genre, tags.Genre);
         if (tags.Cover is not null)
-            cover = tags.Cover;
+            cover = tags.Cover with { YouTubeVideoId = videoId };
         ShowCover();
     }
 
     private void ShowCover()
     {
         coverLabel.Text = cover?.LocalPath is string path ? $"Cover: {Path.GetFileName(path)}"
-            : cover is not null ? "Cover: Cover Art Archive" : "Keep existing artwork";
+            : cover is { Release: not null } or { ReleaseGroup: not null }
+                ? videoId is null ? "Cover: Cover Art Archive" : "Cover: Cover Art Archive or video thumbnail"
+            : cover?.YouTubeVideoId is not null ? "Cover: YouTube video thumbnail" : "Keep existing artwork";
         clear.Enabled = !busy && cover is not null;
     }
 

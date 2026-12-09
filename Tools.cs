@@ -97,7 +97,7 @@ internal static class Tools
                 break;
         }
         start.ArgumentList.Add("--");
-        start.ArgumentList.Add(url.AbsoluteUri);
+        start.ArgumentList.Add(options.Tags is not null ? SingleTrackUrl(url).AbsoluteUri : url.AbsoluteUri);
         return await RunAsync(start, report, token);
     }
 
@@ -119,7 +119,7 @@ internal static class Tools
         if (Executable("deno") is string deno)
             AddOption(start, "--js-runtimes", $"deno:{deno}");
         start.ArgumentList.Add("--");
-        start.ArgumentList.Add(url.AbsoluteUri);
+        start.ArgumentList.Add(SingleTrackUrl(url).AbsoluteUri);
         string? json = null;
         int code = await RunAsync(start, line =>
         {
@@ -140,6 +140,23 @@ internal static class Tools
             start.ArgumentList.Add(argument);
         return RunAsync(start, report, token);
     }
+
+    internal static string? YouTubeVideoId(Uri url)
+    {
+        string? id = url.Host.ToLowerInvariant() switch
+        {
+            "youtu.be" => url.AbsolutePath.Trim('/'),
+            "youtube.com" or "www.youtube.com" or "music.youtube.com" or "m.youtube.com" =>
+                url.AbsolutePath == "/watch" ? url.Query.TrimStart('?').Split('&')
+                    .FirstOrDefault(param => param.StartsWith("v=", StringComparison.Ordinal))?[2..] :
+                url.AbsolutePath.StartsWith("/shorts/", StringComparison.Ordinal) ? url.AbsolutePath[8..].Trim('/') : null,
+            _ => null
+        };
+        return id is { Length: 11 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? id : null;
+    }
+
+    private static Uri SingleTrackUrl(Uri url) => YouTubeVideoId(url) is string id
+        ? new Uri($"https://www.youtube.com/watch?v={id}") : url;
 
     internal static async Task CheckCompanionsAsync(string folder, Action<string> report, CancellationToken token)
     {
@@ -205,7 +222,10 @@ internal static class Tools
             start.ArgumentList.Add(argument);
 
         if (options.Tags is not null)
+        {
             AddOption(start, "--playlist-items", "1");
+            AddOption(start, "--print", "video:DESKTOP_ID|%(id)j");
+        }
 
         if (Executable("ffmpeg") is string ffmpeg && Executable("ffprobe") is string ffprobe
             && string.Equals(Path.GetDirectoryName(ffmpeg), Path.GetDirectoryName(ffprobe), StringComparison.OrdinalIgnoreCase))

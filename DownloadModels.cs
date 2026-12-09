@@ -35,6 +35,7 @@ internal sealed class DownloadJob(Uri uri, DownloadOptions options)
     public Uri Uri { get; } = uri;
     public DownloadOptions Options { get; } = options;
     public string? FilePath { get; set; }
+    public string? MediaId { get; set; }
     public string Title { get; set; } = uri.Host + uri.AbsolutePath;
     public JobState State { get; set; }
     public string Detail { get; set; } = options.Summary;

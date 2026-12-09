@@ -9,10 +9,25 @@ const string source = """
 MusicTags parsed = MusicLookup.ReadSource(source);
 if (parsed.Title != "Example Song" || parsed.Artist != "Example Artist" || parsed.Year != "2025")
     throw new InvalidOperationException("The source title, artist, and year were not parsed.");
+const string radio = "https://www.youtube.com/watch?v=RctnuYJ0vuE&list=RDRctnuYJ0vuE&start_radio=1";
+string? videoId = Tools.YouTubeVideoId(new Uri(radio));
+if (videoId != "RctnuYJ0vuE" || Tools.YouTubeVideoId(new Uri("https://www.youtube.com/playlist?list=RD123")) is not null)
+    throw new InvalidOperationException("Could not identify a single YouTube video in a radio link.");
 
 var work = Directory.CreateTempSubdirectory("yt-dlp-tagging-smoke-");
 try
 {
+    string existing = Path.Combine(work.FullName, $"Smoke [{videoId}].mp3");
+    File.WriteAllBytes(existing, [1]);
+    if (MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId) != existing)
+        throw new InvalidOperationException("The existing audio file was not found by video ID.");
+    string clean = MusicTagWriter.RenameAudio(existing, new MusicTags("Smoke", "Cowbell Cult"), videoId);
+    if (!File.Exists(clean) || Path.GetFileName(clean) != $"Cowbell Cult - Smoke [{videoId}].mp3"
+        || MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId) != clean)
+        throw new InvalidOperationException("The renamed file could not be reused.");
+    File.WriteAllBytes(Path.Combine(work.FullName, $"Another title [{videoId}].mp3"), [1]);
+    if (MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId) is not null)
+        throw new InvalidOperationException("An ambiguous audio file was selected for tagging.");
     string cover = Path.Combine(work.FullName, "cover.png");
     using (var image = new Bitmap(64, 64))
     {

@@ -32,6 +32,8 @@ Select an MP3, M4A, Opus, or FLAC audio format with yt-dlp and turn on **Review 
 
 The editor reviews one track per link. With tags enabled, a playlist-only link downloads its first track. Choose **Keep original tags** to use the download settings as they were. FFmpeg writes the tags and embedded artwork without re-encoding the audio. If cover art is unavailable, the tags are still written. If writing the tags fails, the downloaded audio is kept.
 
+If an upload's title puts the song before the artist, choose **Swap title and artist**. YouTube video links in radio mixes are treated as single videos in the editor. The editor can use the video thumbnail when Cover Art Archive has no usable image. To tag audio already downloaded by the app, enter the same YouTube link and use the same folder and audio format again. After tagging, the file name uses the approved artist and title when available, followed by the video ID.
+
 ## Advanced options
 
 Choose **Advanced** to run arguments from the installed version of yt-dlp, spotDL, or gallery-dl. **Engine help** shows that version's options. Enter the operation, switches, values, and links one argument per line. A value containing spaces stays on one line without surrounding quotes. Optional standard input is sent once and closed. The engine runs in the selected save folder and can read or change files according to the arguments you give it.
