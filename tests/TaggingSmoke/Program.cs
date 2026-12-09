@@ -17,6 +17,18 @@ if (videoId != "RctnuYJ0vuE" || Tools.YouTubeVideoId(new Uri("https://www.youtub
 var work = Directory.CreateTempSubdirectory("yt-dlp-tagging-smoke-");
 try
 {
+    var presets = new MusicTagPresets(Path.Combine(work.FullName, "presets"));
+    var savedTags = new MusicTags("Smoke", "Cowbell Cult", Album: "Cowbell Cult, Vol. 1",
+        Cover: new CoverChoice(YouTubeVideoId: videoId));
+    presets.Save(new Uri(radio), savedTags);
+    var shortLink = new Uri($"https://youtu.be/{videoId}");
+    if (presets.Load(shortLink) != savedTags || presets.Load(new Uri("https://youtu.be/abcdefghijk")) is not null)
+        throw new InvalidOperationException("Saved tags were not matched to the correct video.");
+    var revised = savedTags with { Artist = "Cowbell Cult, Joehdah", Cover = null };
+    presets.Save(shortLink, revised);
+    if (presets.Load(new Uri(radio)) != revised)
+        throw new InvalidOperationException("A new save did not replace the previous tags.");
+
     string existing = Path.Combine(work.FullName, $"Smoke [{videoId}].mp3");
     string index = Path.Combine(work.FullName, "tag-index");
     File.WriteAllBytes(existing, [1]);

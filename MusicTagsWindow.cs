@@ -21,11 +21,13 @@ internal sealed class MusicTagsWindow : Form
     private readonly Button browse = Ui.Button("Choose cover…");
     private readonly Button clear = Ui.Button("Keep existing cover");
     private readonly Button save = Ui.Button("Use these tags", primary: true);
+    private readonly Button remember = Ui.Button("Save tags");
     private readonly Label status = Ui.Label("", muted: true);
     private readonly Label coverLabel = Ui.Label("Keep existing artwork", muted: true);
     private CoverChoice? cover;
     private bool busy;
     private readonly CancellationTokenSource cancellation = new();
+    private readonly MusicTagPresets presets = new(Path.Combine(Tools.DataDirectory, "music-tag-presets"));
     internal MusicTags? Tags { get; private set; }
 
     internal MusicTagsWindow(Uri link)
@@ -88,30 +90,10 @@ internal sealed class MusicTagsWindow : Form
         skip.DialogResult = DialogResult.Ignore;
         var cancel = Ui.Button("Cancel");
         cancel.DialogResult = DialogResult.Cancel;
-        layout.Controls.Add(Ui.Row(save, skip, cancel), 0, 7);
+        layout.Controls.Add(Ui.Row(save, remember, skip, cancel), 0, 7);
         CancelButton = cancel;
 
-        Shown += async (_, _) => await RunLookupAsync(async token =>
-        {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(25));
-            var source = await Tools.ReadMusicSourceAsync(link, timeout.Token);
-            token.ThrowIfCancellationRequested();
-            Fill(source);
-            await SearchAsync(token);
-            var exact = matches.Items.OfType<ReleaseMatch>().Where(match =>
-                string.Equals(match.RecordingTitle, source.Title, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(match.RecordingArtist, source.Artist, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(match.Album, source.Album, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
-            if (source.Artist.Length > 0 && source.Album.Length > 0 && exact.Length == 1)
-            {
-                matches.SelectedItem = exact[0];
-                var tags = await MusicLookup.ReleaseAsync(exact[0], token);
-                token.ThrowIfCancellationRequested();
-                Fill(tags);
-                status.Text = "MusicBrainz matched the title, artist and album. Review the tags below.";
-            }
-        }, "Reading track details…");
+        Shown += async (_, _) => await LoadInitialTagsAsync();
         search.Click += async (_, _) => await RunLookupAsync(SearchAsync, "Searching MusicBrainz…");
         swap.Click += (_, _) =>
         {
@@ -143,10 +125,53 @@ internal sealed class MusicTagsWindow : Form
         };
         clear.Click += (_, _) => { cover = null; ShowCover(); };
         save.Click += (_, _) => Confirm();
+        remember.Click += (_, _) => SaveTags();
         FormClosing += (_, _) => cancellation.Cancel();
         Disposed += (_, _) => cancellation.Dispose();
         ShowCover();
         SetBusy(false);
+    }
+
+    private async Task LoadInitialTagsAsync()
+    {
+        if (presets.Load(link) is MusicTags saved)
+        {
+            Fill(saved);
+            cover = saved.Cover;
+            if (cover?.LocalPath is string path && !File.Exists(path))
+            {
+                cover = videoId is string id ? new CoverChoice(YouTubeVideoId: id) : null;
+                status.Text = "Saved tags loaded. The saved cover file is missing. You can choose another.";
+            }
+            else
+            {
+                status.Text = "Saved tags loaded. Review them or select Use these tags.";
+            }
+            ShowCover();
+            return;
+        }
+
+        await RunLookupAsync(async token =>
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            timeout.CancelAfter(TimeSpan.FromSeconds(25));
+            var source = await Tools.ReadMusicSourceAsync(link, timeout.Token);
+            token.ThrowIfCancellationRequested();
+            Fill(source);
+            await SearchAsync(token);
+            var exact = matches.Items.OfType<ReleaseMatch>().Where(match =>
+                string.Equals(match.RecordingTitle, source.Title, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(match.RecordingArtist, source.Artist, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(match.Album, source.Album, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
+            if (source.Artist.Length > 0 && source.Album.Length > 0 && exact.Length == 1)
+            {
+                matches.SelectedItem = exact[0];
+                var tags = await MusicLookup.ReleaseAsync(exact[0], token);
+                token.ThrowIfCancellationRequested();
+                Fill(tags);
+                status.Text = "MusicBrainz matched the title, artist and album. Review the tags below.";
+            }
+        }, "Reading track details…");
     }
 
     private async Task SearchAsync(CancellationToken token)
@@ -191,7 +216,7 @@ internal sealed class MusicTagsWindow : Form
     private void SetBusy(bool value)
     {
         busy = value;
-        search.Enabled = swap.Enabled = save.Enabled = matches.Enabled = browse.Enabled = !value;
+        search.Enabled = swap.Enabled = save.Enabled = remember.Enabled = matches.Enabled = browse.Enabled = !value;
         foreach (var editor in new[] { title, artist, albumArtist, album, track, year, genre })
             editor.ReadOnly = value;
         apply.Enabled = !value && matches.SelectedItem is ReleaseMatch;
@@ -228,16 +253,38 @@ internal sealed class MusicTagsWindow : Form
 
     private void Confirm()
     {
+        if (ReadTags() is not MusicTags tags)
+            return;
+        Tags = tags;
+        DialogResult = DialogResult.OK;
+    }
+
+    private void SaveTags()
+    {
+        if (ReadTags() is not MusicTags tags)
+            return;
+        try
+        {
+            presets.Save(link, tags);
+            status.Text = "Tags saved on this PC. They’ll load the next time you open this track.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            status.Text = "Could not save your tags on this PC. You can still use them for this download.";
+        }
+    }
+
+    private MusicTags? ReadTags()
+    {
         string releaseYear = year.Text.Trim();
         if (releaseYear.Length > 0 && (releaseYear.Length != 4 || !releaseYear.All(char.IsAsciiDigit) || releaseYear == "0000"))
         {
             status.Text = "Enter a four-digit release year or leave it blank.";
             year.Focus();
-            return;
+            return null;
         }
-        Tags = new MusicTags(title.Text.Trim(), artist.Text.Trim(), albumArtist.Text.Trim(), album.Text.Trim(),
+        return new MusicTags(title.Text.Trim(), artist.Text.Trim(), albumArtist.Text.Trim(), album.Text.Trim(),
             track.Text.Trim(), releaseYear, genre.Text.Trim(), cover);
-        DialogResult = DialogResult.OK;
     }
 
     private static TextBox Field(string name)
