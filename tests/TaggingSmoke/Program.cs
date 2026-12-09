@@ -36,8 +36,14 @@ try
     foreach (string path in Directory.EnumerateFiles(presetFolder, "*.json"))
         File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-1));
     presets.Save(otherLink, otherTags);
-    if (!presets.History().SequenceEqual(new[] { otherTags, revised }))
+    if (!presets.History().Select(entry => entry.Tags).SequenceEqual(new[] { otherTags, revised }))
         throw new InvalidOperationException("Tag history must include all saved links, newest first, and skip corrupt files.");
+    var original = presets.History().Single(entry => entry.Tags == revised);
+    presets.Save(otherLink, revised);
+    var edited = revised with { Title = "Corrected title", Cover = savedTags.Cover };
+    presets.Update(original, edited);
+    if (presets.Load(shortLink) != edited || presets.Load(otherLink) != revised || presets.History().Length != 2)
+        throw new InvalidOperationException("Editing a saved entry must update its original link and preserve other entries.");
 
     string existing = Path.Combine(work.FullName, $"Smoke [{videoId}].mp3");
     string index = Path.Combine(work.FullName, "tag-index");

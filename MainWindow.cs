@@ -57,8 +57,8 @@ internal sealed class MainWindow : Form
     private readonly Button open = Ui.Button("Show files");
     private readonly Button details = Ui.Button("Activity");
     private readonly Button clear = Ui.Button("Clear completed");
-    private readonly Button tools = Ui.Button("Tool paths");
-    private readonly Button advanced = Ui.Button("Advanced");
+    private readonly Button savedTags = Ui.Button("Saved tags");
+    private readonly Button settingsMenu = Ui.Button("Settings");
     private readonly Button updates = Ui.Button("Check for updates");
     private readonly DataGridView queue = new();
     private readonly List<DownloadJob> jobs = [];
@@ -66,7 +66,6 @@ internal sealed class MainWindow : Form
     private readonly System.Windows.Forms.Timer outputTimer = new() { Interval = 220 };
     private readonly MessageBuffer output = new();
     private DesktopSettings settings;
-    private TableLayoutPanel? settingsCard;
     private DownloadEngine currentEngine = DownloadEngine.Video;
     private CancellationTokenSource? operation;
     private DownloadJob? running;
@@ -107,15 +106,11 @@ internal sealed class MainWindow : Form
         Controls.Add(layout);
         layout.Controls.Add(Header(), 0, 0);
 
-        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = Padding.Empty };
+        var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        body.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 300));
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 149));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 252));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         body.Controls.Add(LinkCard(), 0, 0);
-        var options = OptionsCard();
-        body.Controls.Add(options, 1, 0);
-        body.SetRowSpan(options, 2);
         body.Controls.Add(QueueCard(), 0, 1);
         layout.Controls.Add(body, 0, 1);
         status.Dock = DockStyle.Fill;
@@ -164,18 +159,10 @@ internal sealed class MainWindow : Form
         clear.Click += (_, _) => { jobs.RemoveAll(job => job.State == JobState.Complete); RefreshQueue(); };
         details.Click += (_, _) => ShowActivity();
         open.Click += (_, _) => ShowFiles();
-        tools.Click += (_, _) =>
+        savedTags.Click += (_, _) =>
         {
-            using var dialog = new ToolPathsWindow();
-            dialog.ShowDialog(this);
-            Tools.RefreshDiscovery();
-            SaveSettings();
-            UpdateInput();
-        };
-        advanced.Click += (_, _) =>
-        {
-            using var dialog = new EngineWindow(currentEngine, folder.Text);
-            dialog.ShowDialog(this);
+            using var editor = new MusicTagsWindow();
+            editor.ShowDialog(this);
         };
         updates.Click += (_, _) => OpenUpdates();
         outputTimer.Tick += (_, _) => DrainOutput();
@@ -199,7 +186,29 @@ internal sealed class MainWindow : Form
         heading.Margin = new Padding(0, 0, 0, 7);
         heading.Anchor = AnchorStyles.Left | AnchorStyles.Top;
         bar.Controls.Add(heading, 0, 0);
-        var actions = Ui.Row(updates, advanced, tools);
+        var menu = new ContextMenuStrip { BackColor = Ui.Surface, ForeColor = Ui.Ink, Font = Font };
+        menu.Items.Add("Download options", null, (_, _) =>
+        {
+            using var dialog = new OptionsWindow(currentEngine, settings, SupportsCover(SelectedFormat?.Value));
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                settings = dialog.Settings;
+        });
+        menu.Items.Add("Tool paths", null, (_, _) =>
+        {
+            using var dialog = new ToolPathsWindow();
+            dialog.ShowDialog(this);
+            Tools.RefreshDiscovery();
+            SaveSettings();
+            UpdateInput();
+        });
+        menu.Items.Add("Advanced engine arguments", null, (_, _) =>
+        {
+            using var dialog = new EngineWindow(currentEngine, folder.Text);
+            dialog.ShowDialog(this);
+        });
+        settingsMenu.Click += (_, _) => menu.Show(settingsMenu, new Point(0, settingsMenu.Height));
+        Disposed += (_, _) => menu.Dispose();
+        var actions = Ui.Row(savedTags, settingsMenu, updates);
         actions.Anchor = AnchorStyles.Right | AnchorStyles.Top;
         bar.Controls.Add(actions, 1, 0);
         return bar;
@@ -234,13 +243,17 @@ internal sealed class MainWindow : Form
 
     private Control LinkCard()
     {
-        var card = Card(3);
-        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
+        var card = Card(5);
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        card.Controls.Add(Ui.Label("Paste links · one per line"), 0, 0);
+        var heading = Ui.Label("Paste a link to download");
+        heading.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
+        card.Controls.Add(heading, 0, 0);
         links.Dock = DockStyle.Fill;
-        links.ScrollBars = ScrollBars.None;
+        links.PlaceholderText = "Paste one link per line, or drop links here";
         links.AllowDrop = true;
         links.DragEnter += (_, e) => e.Effect = e.Data?.GetDataPresent(DataFormats.UnicodeText) == true
             ? DragDropEffects.Copy : DragDropEffects.None;
@@ -256,30 +269,42 @@ internal sealed class MainWindow : Form
             try { if (Clipboard.ContainsText()) Paste(Clipboard.GetText()); }
             catch (ExternalException exception) { Say(exception.Message, bad: true); }
         };
-        var row = Ui.Row(paste, download, add);
-        card.Controls.Add(row, 0, 2);
+        var options = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+        options.Controls.AddRange([OptionField(Ui.Label("Source"), mode), OptionField(formatLabel, format),
+            OptionField(qualityLabel, quality), reviewTags]);
+        reviewTags.Margin = new Padding(10, 24, 0, 0);
+        reviewTags.Text = "Review music tags";
+        card.Controls.Add(options, 0, 2);
+        card.Controls.Add(FolderRow(), 0, 3);
+        card.Controls.Add(Ui.Row(download, paste, add), 0, 4);
+        SyncSettingsRows();
         return card;
     }
 
-    private Control OptionsCard()
+    private static Control OptionField(Label label, ComboBox selector)
     {
-        var card = Card(12, new Padding(0, 0, 0, 0));
-        settingsCard = card;
-        foreach (int height in new[] { 30, 23, 36, 23, 36, 23, 36, 23, 30, 39, 28, 39 })
-            card.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
-        var title = Ui.Label("Download settings");
-        title.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
-        card.Controls.Add(title, 0, 0);
-        card.Controls.Add(Ui.Label("Download type"), 0, 1);
-        card.Controls.Add(mode, 0, 2);
-        card.Controls.Add(formatLabel, 0, 3);
-        card.Controls.Add(format, 0, 4);
-        card.Controls.Add(qualityLabel, 0, 5);
-        card.Controls.Add(quality, 0, 6);
-        mode.Dock = format.Dock = quality.Dock = DockStyle.Top;
-        card.Controls.Add(Ui.Label("Save to"), 0, 7);
-        card.Controls.Add(folder, 0, 8);
-        var browse = Ui.Button("Browse…");
+        var field = new TableLayoutPanel { Width = 172, Height = 51, ColumnCount = 1, RowCount = 2,
+            Margin = new Padding(0, 0, 8, 0) };
+        field.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        field.RowStyles.Add(new RowStyle(SizeType.Absolute, 21));
+        field.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        selector.Dock = DockStyle.Fill;
+        field.Controls.Add(label, 0, 0);
+        field.Controls.Add(selector, 0, 1);
+        return field;
+    }
+
+    private Control FolderRow()
+    {
+        var row = new TableLayoutPanel { ColumnCount = 3, Dock = DockStyle.Fill, Margin = Padding.Empty };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.Controls.Add(Ui.Label("Save to"), 0, 0);
+        folder.Dock = DockStyle.None;
+        folder.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        row.Controls.Add(folder, 1, 0);
+        var browse = Ui.Button("Change folder");
         var show = Ui.Button("Open folder");
         browse.Click += (_, _) =>
         {
@@ -289,26 +314,16 @@ internal sealed class MainWindow : Form
                 folder.Text = picker.SelectedPath;
         };
         show.Click += (_, _) => OpenFolder(folder.Text);
-        card.Controls.Add(Ui.Row(browse, show), 0, 9);
-        var more = Ui.Button("More download options…");
-        more.Click += (_, _) =>
-        {
-            using var dialog = new OptionsWindow(currentEngine, settings, SupportsCover(SelectedFormat?.Value));
-            if (dialog.ShowDialog(this) == DialogResult.OK)
-                settings = dialog.Settings;
-        };
-        card.Controls.Add(reviewTags, 0, 10);
-        card.Controls.Add(more, 0, 11);
-        SyncSettingsRows();
-        return card;
+        row.Controls.Add(Ui.Row(browse, show), 2, 0);
+        return row;
     }
 
     private Control QueueCard()
     {
-        var card = Card(3, new Padding(0, 0, 12, 0));
+        var card = Card(3, Padding.Empty);
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 79));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
         var heading = Ui.Label("Download queue");
         heading.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
         var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = Padding.Empty };
@@ -371,7 +386,7 @@ internal sealed class MainWindow : Form
         empty.TextAlign = ContentAlignment.MiddleCenter;
         rows.Controls.Add(empty);
         card.Controls.Add(rows, 0, 1);
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = true, Margin = Padding.Empty };
+        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
         actions.Controls.AddRange([start, stop, retry, details, open, remove]);
         foreach (Control child in actions.Controls)
             child.Padding = new Padding(6, 0, 6, 0);
@@ -382,7 +397,7 @@ internal sealed class MainWindow : Form
     private static TableLayoutPanel Card(int rows, Padding? margin = null)
     {
         var card = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Ui.Surface, ColumnCount = 1, RowCount = rows,
-            Padding = new Padding(12, 8, 12, 8), Margin = margin ?? new Padding(0, 0, 12, 10) };
+            Padding = new Padding(12, 8, 12, 8), Margin = margin ?? new Padding(0, 0, 0, 10) };
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         return card;
     }
@@ -444,16 +459,11 @@ internal sealed class MainWindow : Form
         bool showFormat = currentEngine != DownloadEngine.Gallery;
         bool showQuality = showFormat && SelectedFormat?.Value is not ("wav" or "flac");
         bool showTags = currentEngine == DownloadEngine.Video && MusicTagWriter.Supports(SelectedFormat?.Value);
-        format.Visible = formatLabel.Visible = showFormat;
-        quality.Visible = qualityLabel.Visible = showQuality;
+        if (format.Parent is Control formatField)
+            formatField.Visible = showFormat;
+        if (quality.Parent is Control qualityField)
+            qualityField.Visible = showQuality;
         reviewTags.Visible = showTags;
-        if (settingsCard is not TableLayoutPanel card)
-            return;
-        card.RowStyles[3].Height = showFormat ? 23 : 0;
-        card.RowStyles[4].Height = showFormat ? 36 : 0;
-        card.RowStyles[5].Height = showQuality ? 23 : 0;
-        card.RowStyles[6].Height = showQuality ? 36 : 0;
-        card.RowStyles[10].Height = showTags ? 28 : 0;
     }
 
     private FormatPreference Profile(DownloadEngine engine) => profiles.TryGetValue(engine, out var profile) && profile is not null
@@ -728,7 +738,7 @@ internal sealed class MainWindow : Form
         bool hasInput = links.TextLength > 0;
         download.Enabled = idle && hasInput;
         add.Enabled = hasInput;
-        tools.Enabled = advanced.Enabled = updates.Enabled = idle;
+        settingsMenu.Enabled = updates.Enabled = idle;
         start.Enabled = idle && jobs.Any(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine));
         stop.Enabled = !idle && operation?.IsCancellationRequested == false;
         if (Selected is DownloadJob selected)

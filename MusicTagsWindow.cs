@@ -5,7 +5,7 @@ namespace YtDlpDesktop;
 
 internal sealed class MusicTagsWindow : Form
 {
-    private readonly Uri link;
+    private readonly Uri? link;
     private readonly string? videoId;
     private readonly TextBox title = Field("Song title");
     private readonly TextBox artist = Field("Artist");
@@ -23,23 +23,26 @@ internal sealed class MusicTagsWindow : Form
     private readonly Button browse = Ui.Button("Choose cover…");
     private readonly Button clear = Ui.Button("Keep existing cover");
     private readonly Button save = Ui.Button("Use these tags", primary: true);
-    private readonly Button remember = Ui.Button("Save tags");
+    private readonly Button remember;
     private readonly Label status = Ui.Label("", muted: true);
     private readonly Label coverLabel = Ui.Label("Keep existing artwork", muted: true);
     private CoverChoice? cover;
+    private SavedMusicTags? editing;
     private bool busy;
     private readonly CancellationTokenSource cancellation = new();
     private readonly MusicTagPresets presets = new(Path.Combine(Tools.DataDirectory, "music-tag-presets"));
     internal MusicTags? Tags { get; private set; }
 
-    internal MusicTagsWindow(Uri link)
+    internal MusicTagsWindow(Uri? link = null)
     {
         this.link = link;
-        videoId = Tools.YouTubeVideoId(link);
+        bool manage = link is null;
+        remember = Ui.Button(manage ? "Save changes" : "Save tags", primary: manage);
+        videoId = link is null ? null : Tools.YouTubeVideoId(link);
         if (videoId is not null)
             cover = new CoverChoice(YouTubeVideoId: videoId);
         Ui.Style(this);
-        Text = "Review music tags";
+        Text = manage ? "Saved tags" : "Review music tags";
         ClientSize = new Size(688, 598);
         MinimumSize = new Size(630, 626);
         StartPosition = FormStartPosition.CenterParent;
@@ -50,10 +53,11 @@ internal sealed class MusicTagsWindow : Form
         foreach (int height in new[] { 32, 28, 44, 44, 41, 217, 42, 42, 43 })
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         Controls.Add(layout);
-        var heading = Ui.Label("Music tags");
+        var heading = Ui.Label(Text);
         heading.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
         layout.Controls.Add(heading, 0, 0);
-        layout.Controls.Add(Ui.Label("Review one track per link. For playlist-only links, this uses the first track.", muted: true), 0, 1);
+        layout.Controls.Add(Ui.Label(manage ? "Choose an entry to edit its tags and artwork."
+            : "For playlist links, tags apply to the first track.", muted: true), 0, 1);
         var savedTags = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
         savedTags.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         savedTags.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -100,10 +104,16 @@ internal sealed class MusicTagsWindow : Form
         skip.DialogResult = DialogResult.Ignore;
         var cancel = Ui.Button("Cancel");
         cancel.DialogResult = DialogResult.Cancel;
-        layout.Controls.Add(Ui.Row(save, remember, skip, cancel), 0, 8);
+        if (manage)
+        {
+            loadSaved.Text = "Edit entry";
+            cancel.Text = "Close";
+        }
+        layout.Controls.Add(manage ? Ui.Row(remember, cancel) : Ui.Row(save, remember, skip, cancel), 0, 8);
         CancelButton = cancel;
 
-        Shown += async (_, _) => await LoadInitialTagsAsync();
+        if (link is not null)
+            Shown += async (_, _) => await LoadInitialTagsAsync(link);
         search.Click += async (_, _) => await RunLookupAsync(SearchAsync, "Searching MusicBrainz…");
         swap.Click += (_, _) =>
         {
@@ -136,11 +146,16 @@ internal sealed class MusicTagsWindow : Form
         clear.Click += (_, _) => { cover = null; ShowCover(); };
         save.Click += (_, _) => Confirm();
         remember.Click += (_, _) => SaveTags();
-        history.SelectedIndexChanged += (_, _) => loadSaved.Enabled = !busy && history.SelectedItem is SavedTagItem;
+        history.SelectedIndexChanged += (_, _) => loadSaved.Enabled = !busy && history.SelectedItem is SavedMusicTags;
         loadSaved.Click += (_, _) =>
         {
-            if (history.SelectedItem is SavedTagItem item)
+            if (history.SelectedItem is SavedMusicTags item)
+            {
+                if (manage)
+                    editing = item;
                 LoadSavedTags(item.Tags);
+                SetBusy(false);
+            }
         };
         FormClosing += (_, _) => cancellation.Cancel();
         Disposed += (_, _) => cancellation.Dispose();
@@ -149,9 +164,9 @@ internal sealed class MusicTagsWindow : Form
         SetBusy(false);
     }
 
-    private async Task LoadInitialTagsAsync()
+    private async Task LoadInitialTagsAsync(Uri sourceLink)
     {
-        if (presets.Load(link) is MusicTags saved)
+        if (presets.Load(sourceLink) is MusicTags saved)
         {
             LoadSavedTags(saved);
             return;
@@ -161,7 +176,7 @@ internal sealed class MusicTagsWindow : Form
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             timeout.CancelAfter(TimeSpan.FromSeconds(25));
-            var source = await Tools.ReadMusicSourceAsync(link, timeout.Token);
+            var source = await Tools.ReadMusicSourceAsync(sourceLink, timeout.Token);
             token.ThrowIfCancellationRequested();
             Fill(source);
             await SearchAsync(token);
@@ -222,13 +237,14 @@ internal sealed class MusicTagsWindow : Form
     private void SetBusy(bool value)
     {
         busy = value;
-        search.Enabled = swap.Enabled = save.Enabled = remember.Enabled = matches.Enabled = browse.Enabled = !value;
+        bool canEdit = !value && (link is not null || editing is not null);
+        search.Enabled = swap.Enabled = save.Enabled = remember.Enabled = matches.Enabled = browse.Enabled = canEdit;
         history.Enabled = !value && history.Items.Count > 1;
-        loadSaved.Enabled = !value && history.SelectedItem is SavedTagItem;
+        loadSaved.Enabled = !value && history.SelectedItem is SavedMusicTags;
         foreach (var editor in new[] { title, artist, albumArtist, album, track, year, genre })
-            editor.ReadOnly = value;
-        apply.Enabled = !value && matches.SelectedItem is ReleaseMatch;
-        clear.Enabled = !value && cover is not null;
+            editor.ReadOnly = !canEdit;
+        apply.Enabled = canEdit && matches.SelectedItem is ReleaseMatch;
+        clear.Enabled = canEdit && cover is not null;
     }
 
     private void Fill(MusicTags tags, bool replace = false)
@@ -248,7 +264,7 @@ internal sealed class MusicTagsWindow : Form
         if (replace)
             cover = tags.Cover;
         else if (tags.Cover is not null)
-            cover = tags.Cover with { YouTubeVideoId = videoId };
+            cover = tags.Cover with { YouTubeVideoId = link is null ? cover?.YouTubeVideoId : videoId };
         ShowCover();
     }
 
@@ -256,7 +272,11 @@ internal sealed class MusicTagsWindow : Form
     {
         Fill(tags, replace: true);
         matches.Items.Clear();
-        if (cover?.LocalPath is string path && !File.Exists(path))
+        if (link is null)
+        {
+            status.Text = "Editing saved entry.";
+        }
+        else if (cover?.LocalPath is string path && !File.Exists(path))
         {
             cover = videoId is string id ? new CoverChoice(YouTubeVideoId: id) : null;
             status.Text = "Saved tags loaded. The saved cover file is missing. You can choose another.";
@@ -270,9 +290,10 @@ internal sealed class MusicTagsWindow : Form
 
     private void RefreshHistory()
     {
-        MusicTags[] entries = presets.History();
+        SavedMusicTags[] entries = presets.History();
+        int selected = editing is null ? 0 : Array.FindIndex(entries, entry => entry.FileName == editing.FileName) + 1;
         Ui.Fill(history, [entries.Length == 0 ? "No saved tags yet" : "Choose from saved tags",
-            .. entries.Select(tags => new SavedTagItem(tags))], 0);
+            .. entries], selected);
         history.Enabled = !busy && entries.Length > 0;
     }
 
@@ -301,13 +322,16 @@ internal sealed class MusicTagsWindow : Form
             return;
         try
         {
-            presets.Save(link, tags);
+            if (link is not null)
+                presets.Save(link, tags);
+            else if (editing is SavedMusicTags entry)
+                presets.Update(entry, tags);
             RefreshHistory();
-            status.Text = "Added to saved tags. You can load these tags for any link.";
+            status.Text = link is null ? "Changes saved." : "Tags saved. You can load them for any link.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            status.Text = "Could not save your tags on this PC. You can still use them for this download.";
+            status.Text = "Could not save your tags on this PC.";
         }
     }
 
@@ -332,13 +356,4 @@ internal sealed class MusicTagsWindow : Form
         return box;
     }
 
-    private sealed record SavedTagItem(MusicTags Tags)
-    {
-        public override string ToString()
-        {
-            string[] details = [Tags.Artist, Tags.Title, Tags.Album];
-            string label = string.Join(" · ", details.Where(value => !string.IsNullOrWhiteSpace(value)));
-            return label.Length == 0 ? "Untitled saved tags" : label;
-        }
-    }
 }

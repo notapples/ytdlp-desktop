@@ -6,11 +6,11 @@ A Windows dashboard for yt-dlp, spotDL, and gallery-dl. Each copy runs on the co
 
 1. Download **YtDlpDesktop-win-x64.zip** from [Releases](../../releases).
 2. Extract the ZIP and double-click **YtDlpDesktop.exe** on 64-bit Windows 10 or 11.
-3. Paste one link per line. **Automatic** uses spotDL for Spotify links and yt-dlp for other links. Choose **Image gallery** to use gallery-dl. Format, quality, and save folder are beside the queue.
-4. Click **Download now** to start immediately, or **Add to queue** to prepare several batches before clicking **Start queue**. **More download options** opens settings for the selected engine.
+3. Paste one link per line. **Automatic** uses spotDL for Spotify links and yt-dlp for other links. Choose **Image gallery** to use gallery-dl. Choose format, quality, and save folder below the links.
+4. Click **Download now** to start immediately, or **Add to queue** to prepare several batches before clicking **Start queue**. Open **Settings → Download options** for options for the selected engine.
 5. **Stop queue** stops the active job and leaves the remaining links queued. Select a finished or failed row for **Show files**, **Activity**, or **Retry**.
 
-**Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to a missing executable, or keep it on PATH or beside the app.
+**Settings → Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to a missing executable, or keep it on PATH or beside the app.
 
 ## Update the app
 
@@ -28,7 +28,9 @@ For playlists, turn on **Include linked playlists** and enter `5:` to start at i
 
 ## Music tags
 
-Select an MP3, M4A, Opus, or FLAC audio format with yt-dlp and turn on **Review music tags before downloading**. Paste a link and click **Download now** or **Add to queue**. The app reads track details from the source, searches [MusicBrainz](https://musicbrainz.org/), and lets you choose the recording and release. Review the title, artist, album artist, album, track number, release year, and genre. You can type any of those values yourself, use the release's [Cover Art Archive](https://coverartarchive.org/) artwork, or choose a local JPG or PNG.
+Click **Saved tags** on the main screen, choose a saved entry, then click **Edit entry**. Change any field or the cover choice and click **Save changes** to update that entry for future use.
+
+Select an MP3, M4A, Opus, or FLAC audio format with yt-dlp and turn on **Review music tags**. Paste a link and click **Download now** or **Add to queue**. The app reads track details from the source, searches [MusicBrainz](https://musicbrainz.org/), and lets you choose the recording and release. Review the title, artist, album artist, album, track number, release year, and genre. You can type any of those values yourself, use the release's [Cover Art Archive](https://coverartarchive.org/) artwork, or choose a local JPG or PNG.
 
 The editor reviews one track per link. With tags enabled, a playlist-only link downloads its first track. Click **Save tags** to add the current fields and artwork choice to your saved tags on this PC. On any link, choose an entry from the saved tags dropdown and click **Load saved tags** to reuse and edit it. Previously saved tags appear there too. Opening the same track still loads its most recent save automatically, including through a different link to the same YouTube video. Click **Use these tags** to continue downloading, or **Keep original tags** to use the download settings as they were. FFmpeg writes the tags and embedded artwork without re-encoding the audio. If cover art is unavailable, the tags are still written. If writing the tags fails, the downloaded audio is kept.
 
@@ -36,7 +38,7 @@ If an upload's title puts the song before the artist, choose **Swap title and ar
 
 ## Advanced options
 
-Choose **Advanced** to run arguments from the installed version of yt-dlp, spotDL, or gallery-dl. **Engine help** shows that version's options. Enter the operation, switches, values, and links one argument per line. A value containing spaces stays on one line without surrounding quotes. Optional standard input is sent once and closed. The engine runs in the selected save folder and can read or change files according to the arguments you give it.
+Choose **Settings → Advanced engine arguments** to run arguments from the installed version of yt-dlp, spotDL, or gallery-dl. **Engine help** shows that version's options. Enter the operation, switches, values, and links one argument per line. A value containing spaces stays on one line without surrounding quotes. Optional standard input is sent once and closed. The engine runs in the selected save folder and can read or change files according to the arguments you give it.
 
 **Check companion tools** reports FFmpeg, FFprobe, and Deno versions. FFmpeg and FFprobe support merging and audio extraction. Deno is available to the engines that use it. For yt-dlp, keep FFmpeg and FFprobe in the same folder when possible.
 

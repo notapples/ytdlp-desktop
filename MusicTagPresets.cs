@@ -4,20 +4,29 @@ using System.Text.Json;
 
 namespace YtDlpDesktop;
 
+internal sealed record SavedMusicTags(string FileName, MusicTags Tags)
+{
+    public override string ToString()
+    {
+        string[] details = [Tags.Artist, Tags.Title, Tags.Album];
+        string label = string.Join(" · ", details.Where(value => !string.IsNullOrWhiteSpace(value)));
+        return label.Length == 0 ? "Untitled saved tags" : label;
+    }
+}
+
 internal sealed class MusicTagPresets(string folder)
 {
     internal MusicTags? Load(Uri link) => Read(FilePath(link));
 
-    internal MusicTags[] History()
+    internal SavedMusicTags[] History()
     {
         try
         {
             return new DirectoryInfo(folder).EnumerateFiles("*.json")
                 .OrderByDescending(file => file.LastWriteTimeUtc)
                 .ThenBy(file => file.Name, StringComparer.Ordinal)
-                .Select(file => Read(file.FullName))
-                .OfType<MusicTags>()
-                .Distinct()
+                .Select(file => Read(file.FullName) is MusicTags tags ? new SavedMusicTags(file.Name, tags) : null)
+                .OfType<SavedMusicTags>()
                 .ToArray();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -39,10 +48,14 @@ internal sealed class MusicTagPresets(string folder)
         }
     }
 
-    internal void Save(Uri link, MusicTags tags)
+    internal void Save(Uri link, MusicTags tags) => Write(FilePath(link), tags);
+
+    internal void Update(SavedMusicTags entry, MusicTags tags) =>
+        Write(Path.Combine(folder, entry.FileName), tags);
+
+    private void Write(string destination, MusicTags tags)
     {
         Directory.CreateDirectory(folder);
-        string destination = FilePath(link);
         string staging = destination + "." + Guid.NewGuid().ToString("N");
         try
         {
