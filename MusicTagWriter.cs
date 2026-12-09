@@ -1,5 +1,8 @@
 using System.Buffers.Binary;
 using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 
 namespace YtDlpDesktop;
 
@@ -7,7 +10,7 @@ internal static class MusicTagWriter
 {
     internal static bool Supports(string? format) => format is "mp3" or "m4a" or "flac" or "opus";
 
-    internal static string? FindAudio(string? reported, string folder, string? format, string? mediaId)
+    internal static string? FindAudio(string? reported, string folder, string? format, string? mediaId, string? indexFolder = null)
     {
         if (!Supports(format))
             return null;
@@ -17,16 +20,28 @@ internal static class MusicTagWriter
             return reported;
         if (string.IsNullOrEmpty(mediaId))
             return null;
+        string index = IndexPath(folder, extension, mediaId, indexFolder);
+        try
+        {
+            var saved = JsonSerializer.Deserialize<TaggedFile>(File.ReadAllText(index));
+            if (saved is not null && Path.GetFileName(saved.Name) == saved.Name
+                && Path.GetExtension(saved.Name).Equals(extension, StringComparison.OrdinalIgnoreCase))
+            {
+                var match = new FileInfo(Path.Combine(folder, saved.Name));
+                if (match.Exists && match.Length == saved.Size && match.LastWriteTimeUtc.Ticks == saved.Modified)
+                    return match.FullName;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { }
         string suffix = $" [{mediaId}]{extension}";
         string[] matches = Directory.EnumerateFiles(folder)
             .Where(path => Path.GetFileName(path).EndsWith(suffix, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
         return matches.Length == 1 ? matches[0] : null;
     }
 
-    internal static string RenameAudio(string file, MusicTags tags, string? mediaId)
+    internal static string RenameAudio(string file, MusicTags tags, string? mediaId, string? indexFolder = null)
     {
-        if (tags.Title.Length == 0 || string.IsNullOrEmpty(mediaId)
-            || mediaId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        if (tags.Title.Length == 0)
             return file;
         string label = tags.Artist.Length > 0 ? $"{tags.Artist} - {tags.Title}" : tags.Title;
         var invalid = Path.GetInvalidFileNameChars();
@@ -35,17 +50,53 @@ internal static class MusicTagWriter
             return file;
         if (label.Length > 110)
             label = label[..110].TrimEnd(' ', '.');
-        string renamed = Path.Combine(Path.GetDirectoryName(file)!, $"{label} [{mediaId}]{Path.GetExtension(file)}");
-        if (string.Equals(file, renamed, StringComparison.OrdinalIgnoreCase))
-            return file;
+        string folder = Path.GetDirectoryName(file)!;
+        string extension = Path.GetExtension(file);
+        for (int attempt = 1; attempt <= 99; attempt++)
+        {
+            string suffix = attempt == 1 ? "" : $" ({attempt})";
+            string renamed = Path.Combine(folder, $"{label}{suffix}{extension}");
+            if (string.Equals(file, renamed, StringComparison.OrdinalIgnoreCase))
+                break;
+            try
+            {
+                File.Move(file, renamed);
+                file = renamed;
+                break;
+            }
+            catch (IOException) when (File.Exists(renamed)) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { break; }
+        }
+        if (!string.IsNullOrEmpty(mediaId))
+            RememberAudio(file, IndexPath(folder, extension, mediaId, indexFolder));
+        return file;
+    }
+
+    private sealed record TaggedFile(string Name, long Size, long Modified);
+
+    private static string IndexPath(string folder, string extension, string mediaId, string? indexFolder)
+    {
+        indexFolder ??= Path.Combine(Tools.DataDirectory, "tagged-audio");
+        string canonicalFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant();
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+            $"{canonicalFolder}\n{extension.ToLowerInvariant()}\n{mediaId}")));
+        return Path.Combine(indexFolder, key + ".json");
+    }
+
+    private static void RememberAudio(string file, string index)
+    {
+        string staging = index + "." + Guid.NewGuid().ToString("N");
         try
         {
-            File.Move(file, renamed);
-            return renamed;
+            var info = new FileInfo(file);
+            Directory.CreateDirectory(Path.GetDirectoryName(index)!);
+            File.WriteAllText(staging, JsonSerializer.Serialize(new TaggedFile(info.Name, info.Length, info.LastWriteTimeUtc.Ticks)));
+            File.Move(staging, index, overwrite: true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
-            return file;
+            try { File.Delete(staging); }
+            catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
         }
     }
 

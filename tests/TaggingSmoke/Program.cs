@@ -18,15 +18,28 @@ var work = Directory.CreateTempSubdirectory("yt-dlp-tagging-smoke-");
 try
 {
     string existing = Path.Combine(work.FullName, $"Smoke [{videoId}].mp3");
+    string index = Path.Combine(work.FullName, "tag-index");
     File.WriteAllBytes(existing, [1]);
-    if (MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId) != existing)
+    if (MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId, index) != existing)
         throw new InvalidOperationException("The existing audio file was not found by video ID.");
-    string clean = MusicTagWriter.RenameAudio(existing, new MusicTags("Smoke", "Cowbell Cult"), videoId);
-    if (!File.Exists(clean) || Path.GetFileName(clean) != $"Cowbell Cult - Smoke [{videoId}].mp3"
-        || MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId) != clean)
+    var song = new MusicTags("Smoke", "Cowbell Cult");
+    string clean = MusicTagWriter.RenameAudio(existing, song, videoId, index);
+    if (!File.Exists(clean) || Path.GetFileName(clean) != "Cowbell Cult - Smoke.mp3"
+        || MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId, index) != clean)
         throw new InvalidOperationException("The renamed file could not be reused.");
+    const string otherVideo = "abcdefghijk";
+    string collision = Path.Combine(work.FullName, $"Smoke [{otherVideo}].mp3");
+    File.WriteAllBytes(collision, [2]);
+    string other = MusicTagWriter.RenameAudio(collision, song, otherVideo, index);
+    if (Path.GetFileName(other) != "Cowbell Cult - Smoke (2).mp3" || File.ReadAllBytes(clean)[0] != 1
+        || MusicTagWriter.FindAudio(null, work.FullName, "mp3", otherVideo, index) != other)
+        throw new InvalidOperationException("A second recording did not get its own filename.");
+    File.WriteAllBytes(clean, [3, 4]);
+    if (MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId, index) is not null)
+        throw new InvalidOperationException("A replacement file was incorrectly treated as the original recording.");
+    File.WriteAllBytes(existing, [1]);
     File.WriteAllBytes(Path.Combine(work.FullName, $"Another title [{videoId}].mp3"), [1]);
-    if (MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId) is not null)
+    if (MusicTagWriter.FindAudio(null, work.FullName, "mp3", videoId, index) is not null)
         throw new InvalidOperationException("An ambiguous audio file was selected for tagging.");
     string cover = Path.Combine(work.FullName, "cover.png");
     using (var image = new Bitmap(64, 64))
