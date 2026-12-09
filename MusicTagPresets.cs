@@ -6,11 +6,31 @@ namespace YtDlpDesktop;
 
 internal sealed class MusicTagPresets(string folder)
 {
-    internal MusicTags? Load(Uri link)
+    internal MusicTags? Load(Uri link) => Read(FilePath(link));
+
+    internal MusicTags[] History()
     {
         try
         {
-            using var file = File.OpenRead(FilePath(link));
+            return new DirectoryInfo(folder).EnumerateFiles("*.json")
+                .OrderByDescending(file => file.LastWriteTimeUtc)
+                .ThenBy(file => file.Name, StringComparer.Ordinal)
+                .Select(file => Read(file.FullName))
+                .OfType<MusicTags>()
+                .Distinct()
+                .ToArray();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    private static MusicTags? Read(string path)
+    {
+        try
+        {
+            using var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             return JsonSerializer.Deserialize<MusicTags>(file);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)

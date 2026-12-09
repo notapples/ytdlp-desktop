@@ -28,6 +28,16 @@ try
     presets.Save(shortLink, revised);
     if (presets.Load(new Uri(radio)) != revised)
         throw new InvalidOperationException("A new save did not replace the previous tags.");
+    var otherLink = new Uri("https://soundcloud.com/artist/track");
+    var otherTags = new MusicTags("Another song", "Another artist");
+    presets.Save(otherLink, otherTags);
+    var presetFolder = Path.Combine(work.FullName, "presets");
+    File.WriteAllText(Path.Combine(presetFolder, "broken.json"), "{");
+    foreach (string path in Directory.EnumerateFiles(presetFolder, "*.json"))
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-1));
+    presets.Save(otherLink, otherTags);
+    if (!presets.History().SequenceEqual(new[] { otherTags, revised }))
+        throw new InvalidOperationException("Tag history must include all saved links, newest first, and skip corrupt files.");
 
     string existing = Path.Combine(work.FullName, $"Smoke [{videoId}].mp3");
     string index = Path.Combine(work.FullName, "tag-index");

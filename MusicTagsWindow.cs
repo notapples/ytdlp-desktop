@@ -15,6 +15,8 @@ internal sealed class MusicTagsWindow : Form
     private readonly TextBox year = Field("Release year");
     private readonly TextBox genre = Field("Genre");
     private readonly ComboBox matches = Ui.Select("MusicBrainz release matches");
+    private readonly ComboBox history = Ui.Select("Saved tags history");
+    private readonly Button loadSaved = Ui.Button("Load saved tags");
     private readonly Button search = Ui.Button("Search MusicBrainz");
     private readonly Button swap = Ui.Button("Swap title and artist");
     private readonly Button apply = Ui.Button("Use match");
@@ -38,20 +40,28 @@ internal sealed class MusicTagsWindow : Form
             cover = new CoverChoice(YouTubeVideoId: videoId);
         Ui.Style(this);
         Text = "Review music tags";
-        ClientSize = new Size(688, 554);
-        MinimumSize = new Size(630, 582);
+        ClientSize = new Size(688, 598);
+        MinimumSize = new Size(630, 626);
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = false;
-        var layout = new TableLayoutPanel { ColumnCount = 1, RowCount = 8, Dock = DockStyle.Fill, Padding = new Padding(16) };
+        var layout = new TableLayoutPanel { ColumnCount = 1, RowCount = 9, Dock = DockStyle.Fill, Padding = new Padding(16) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (int height in new[] { 32, 28, 44, 41, 217, 42, 42, 43 })
+        foreach (int height in new[] { 32, 28, 44, 44, 41, 217, 42, 42, 43 })
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         Controls.Add(layout);
         var heading = Ui.Label("Music tags");
         heading.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
         layout.Controls.Add(heading, 0, 0);
         layout.Controls.Add(Ui.Label("Review one track per link. For playlist-only links, this uses the first track.", muted: true), 0, 1);
+        var savedTags = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+        savedTags.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        savedTags.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        history.Dock = DockStyle.Fill;
+        history.DropDownWidth = 620;
+        savedTags.Controls.Add(history, 0, 0);
+        savedTags.Controls.Add(loadSaved, 1, 0);
+        layout.Controls.Add(savedTags, 0, 2);
         var results = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
         results.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         results.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -59,9 +69,9 @@ internal sealed class MusicTagsWindow : Form
         matches.DropDownWidth = 620;
         results.Controls.Add(matches, 0, 0);
         results.Controls.Add(apply, 1, 0);
-        layout.Controls.Add(results, 0, 2);
+        layout.Controls.Add(results, 0, 3);
         var find = Ui.Row(search, swap);
-        layout.Controls.Add(find, 0, 3);
+        layout.Controls.Add(find, 0, 4);
         var fields = new TableLayoutPanel { ColumnCount = 2, RowCount = 7, Dock = DockStyle.Fill, Margin = Padding.Empty };
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 126));
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -72,7 +82,7 @@ internal sealed class MusicTagsWindow : Form
             fields.Controls.Add(Ui.Label(editors[index].AccessibleName!), 0, index);
             fields.Controls.Add(editors[index], 1, index);
         }
-        layout.Controls.Add(fields, 0, 4);
+        layout.Controls.Add(fields, 0, 5);
         var artwork = new TableLayoutPanel { ColumnCount = 2, Dock = DockStyle.Fill, Margin = Padding.Empty };
         artwork.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         artwork.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -82,15 +92,15 @@ internal sealed class MusicTagsWindow : Form
         coverLabel.TextAlign = ContentAlignment.MiddleLeft;
         artwork.Controls.Add(coverLabel, 0, 0);
         artwork.Controls.Add(Ui.Row(browse, clear), 1, 0);
-        layout.Controls.Add(artwork, 0, 5);
+        layout.Controls.Add(artwork, 0, 6);
         status.AutoSize = false;
         status.Dock = DockStyle.Fill;
-        layout.Controls.Add(status, 0, 6);
+        layout.Controls.Add(status, 0, 7);
         var skip = Ui.Button("Keep original tags");
         skip.DialogResult = DialogResult.Ignore;
         var cancel = Ui.Button("Cancel");
         cancel.DialogResult = DialogResult.Cancel;
-        layout.Controls.Add(Ui.Row(save, remember, skip, cancel), 0, 7);
+        layout.Controls.Add(Ui.Row(save, remember, skip, cancel), 0, 8);
         CancelButton = cancel;
 
         Shown += async (_, _) => await LoadInitialTagsAsync();
@@ -126,9 +136,16 @@ internal sealed class MusicTagsWindow : Form
         clear.Click += (_, _) => { cover = null; ShowCover(); };
         save.Click += (_, _) => Confirm();
         remember.Click += (_, _) => SaveTags();
+        history.SelectedIndexChanged += (_, _) => loadSaved.Enabled = !busy && history.SelectedItem is SavedTagItem;
+        loadSaved.Click += (_, _) =>
+        {
+            if (history.SelectedItem is SavedTagItem item)
+                LoadSavedTags(item.Tags);
+        };
         FormClosing += (_, _) => cancellation.Cancel();
         Disposed += (_, _) => cancellation.Dispose();
         ShowCover();
+        RefreshHistory();
         SetBusy(false);
     }
 
@@ -136,18 +153,7 @@ internal sealed class MusicTagsWindow : Form
     {
         if (presets.Load(link) is MusicTags saved)
         {
-            Fill(saved);
-            cover = saved.Cover;
-            if (cover?.LocalPath is string path && !File.Exists(path))
-            {
-                cover = videoId is string id ? new CoverChoice(YouTubeVideoId: id) : null;
-                status.Text = "Saved tags loaded. The saved cover file is missing. You can choose another.";
-            }
-            else
-            {
-                status.Text = "Saved tags loaded. Review them or select Use these tags.";
-            }
-            ShowCover();
+            LoadSavedTags(saved);
             return;
         }
 
@@ -217,37 +223,67 @@ internal sealed class MusicTagsWindow : Form
     {
         busy = value;
         search.Enabled = swap.Enabled = save.Enabled = remember.Enabled = matches.Enabled = browse.Enabled = !value;
+        history.Enabled = !value && history.Items.Count > 1;
+        loadSaved.Enabled = !value && history.SelectedItem is SavedTagItem;
         foreach (var editor in new[] { title, artist, albumArtist, album, track, year, genre })
             editor.ReadOnly = value;
         apply.Enabled = !value && matches.SelectedItem is ReleaseMatch;
         clear.Enabled = !value && cover is not null;
     }
 
-    private void Fill(MusicTags tags)
+    private void Fill(MusicTags tags, bool replace = false)
     {
-        static void FillKnown(TextBox field, string value)
+        void FillField(TextBox field, string value)
         {
-            if (value.Length > 0)
+            if (replace || value.Length > 0)
                 field.Text = value[..Math.Min(value.Length, field.MaxLength)];
         }
-        FillKnown(title, tags.Title);
-        FillKnown(artist, tags.Artist);
-        FillKnown(albumArtist, tags.AlbumArtist);
-        FillKnown(album, tags.Album);
-        FillKnown(track, tags.Track);
-        FillKnown(year, tags.Year);
-        FillKnown(genre, tags.Genre);
-        if (tags.Cover is not null)
+        FillField(title, tags.Title);
+        FillField(artist, tags.Artist);
+        FillField(albumArtist, tags.AlbumArtist);
+        FillField(album, tags.Album);
+        FillField(track, tags.Track);
+        FillField(year, tags.Year);
+        FillField(genre, tags.Genre);
+        if (replace)
+            cover = tags.Cover;
+        else if (tags.Cover is not null)
             cover = tags.Cover with { YouTubeVideoId = videoId };
         ShowCover();
+    }
+
+    private void LoadSavedTags(MusicTags tags)
+    {
+        Fill(tags, replace: true);
+        matches.Items.Clear();
+        if (cover?.LocalPath is string path && !File.Exists(path))
+        {
+            cover = videoId is string id ? new CoverChoice(YouTubeVideoId: id) : null;
+            status.Text = "Saved tags loaded. The saved cover file is missing. You can choose another.";
+        }
+        else
+        {
+            status.Text = "Saved tags loaded. Review them or select Use these tags.";
+        }
+        ShowCover();
+    }
+
+    private void RefreshHistory()
+    {
+        MusicTags[] entries = presets.History();
+        Ui.Fill(history, [entries.Length == 0 ? "No saved tags yet" : "Choose from saved tags",
+            .. entries.Select(tags => new SavedTagItem(tags))], 0);
+        history.Enabled = !busy && entries.Length > 0;
     }
 
     private void ShowCover()
     {
         coverLabel.Text = cover?.LocalPath is string path ? $"Cover: {Path.GetFileName(path)}"
             : cover is { Release: not null } or { ReleaseGroup: not null }
-                ? videoId is null ? "Cover: Cover Art Archive" : "Cover: Cover Art Archive or video thumbnail"
-            : cover?.YouTubeVideoId is not null ? "Cover: YouTube video thumbnail" : "Keep existing artwork";
+                ? cover.YouTubeVideoId is null ? "Cover: Cover Art Archive" : "Cover: Cover Art Archive or video thumbnail"
+            : cover?.YouTubeVideoId is string id
+                ? id == videoId ? "Cover: YouTube video thumbnail" : "Cover: Saved video thumbnail"
+                : "Keep existing artwork";
         clear.Enabled = !busy && cover is not null;
     }
 
@@ -266,7 +302,8 @@ internal sealed class MusicTagsWindow : Form
         try
         {
             presets.Save(link, tags);
-            status.Text = "Tags saved on this PC. They’ll load the next time you open this track.";
+            RefreshHistory();
+            status.Text = "Added to saved tags. You can load these tags for any link.";
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -293,5 +330,15 @@ internal sealed class MusicTagsWindow : Form
         box.Dock = DockStyle.Fill;
         box.MaxLength = name is "Track number" or "Release year" ? 24 : 400;
         return box;
+    }
+
+    private sealed record SavedTagItem(MusicTags Tags)
+    {
+        public override string ToString()
+        {
+            string[] details = [Tags.Artist, Tags.Title, Tags.Album];
+            string label = string.Join(" · ", details.Where(value => !string.IsNullOrWhiteSpace(value)));
+            return label.Length == 0 ? "Untitled saved tags" : label;
+        }
     }
 }
