@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace YtDlpDesktop;
 
-internal enum DownloadEngine { Video, Music, Gallery }
+internal enum DownloadEngine { Video, Music, Gallery, Live }
 internal enum JobState { Queued, Downloading, Complete, Failed, Stopped }
 
 internal sealed record EngineChoice(DownloadEngine Value, string Label)
@@ -28,6 +28,9 @@ internal sealed record DownloadOptions(DownloadEngine Engine, string Folder, str
     public bool Lyrics { get; init; }
     public string? GalleryRange { get; init; }
     public MusicTags? Tags { get; init; }
+    public string StreamQuality { get; init; } = "best";
+    public bool WatchLive { get; init; }
+    public bool RemuxRecording { get; init; }
 }
 
 internal sealed class DownloadJob(Uri uri, DownloadOptions options)
@@ -75,6 +78,7 @@ internal sealed record DesktopSettings(string Folder, int Format, int Quality, b
     public bool Cover { get; init; }
     public bool Lyrics { get; init; }
     public bool GalleryMetadata { get; init; }
+    public bool RemuxRecording { get; init; }
     public bool CheckUpdatesOnStartup { get; init; }
     public string? PlaylistItems { get; init; }
     public string? GalleryRange { get; init; }

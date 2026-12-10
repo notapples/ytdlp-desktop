@@ -41,6 +41,12 @@ internal sealed class MainWindow : Form
     private readonly ComboBox mode = Ui.Select("Download type");
     private readonly ComboBox format = Ui.Select("Format");
     private readonly ComboBox quality = Ui.Select("Quality");
+    private readonly ComboBox streamQuality = Ui.Select("Stream quality");
+    private readonly Button findStreams = Ui.Button("Find qualities");
+    private readonly Button watch = Ui.Button("Watch in VLC");
+    private Control? liveQualityField;
+    private CancellationTokenSource? streamLookup;
+    private readonly RecordingHistory recordingHistory = new(Path.Combine(Tools.DataDirectory, "recordings.json"));
     private readonly Label formatLabel = Ui.Label("Format");
     private readonly Label qualityLabel = Ui.Label("Video resolution");
     private readonly TextBox folder = Ui.Input("Save folder");
@@ -92,8 +98,10 @@ internal sealed class MainWindow : Form
         folder.Text = settings.Folder;
         folder.ReadOnly = true;
         folder.Dock = DockStyle.Fill;
-        Ui.Fill(mode, ["Automatic", "Video or audio · yt-dlp", "Spotify music · spotDL", "Image gallery · gallery-dl"],
+        Ui.Fill(mode, ["Automatic", "Video or audio · yt-dlp", "Spotify music · spotDL", "Image gallery · gallery-dl", "Livestream · Streamlink"],
             settings.Mode ?? (settings.Engine == 0 ? 0 : settings.Engine + 1));
+        Ui.Fill(streamQuality, StreamQualities(["best", "worst"]), 0);
+        jobs.AddRange(recordingHistory.Load());
         SetFormatControls();
         var layout = new TableLayoutPanel
         {
@@ -119,7 +127,12 @@ internal sealed class MainWindow : Form
         status.TextAlign = ContentAlignment.BottomLeft;
         layout.Controls.Add(status, 0, 2);
 
-        links.TextChanged += (_, _) => UpdateInput();
+        links.TextChanged += (_, _) =>
+        {
+            streamLookup?.Cancel();
+            Ui.Fill(streamQuality, StreamQualities(["best", "worst"]), 0);
+            UpdateInput();
+        };
         links.KeyDown += async (_, e) =>
         {
             if (!e.Control || e.KeyCode != Keys.Enter)
@@ -127,7 +140,13 @@ internal sealed class MainWindow : Form
             e.SuppressKeyPress = true;
             await AddAndMaybeStartAsync(true);
         };
-        mode.SelectedIndexChanged += (_, _) => UpdateInput();
+        mode.SelectedIndexChanged += (_, _) =>
+        {
+            streamLookup?.Cancel();
+            UpdateInput();
+        };
+        findStreams.Click += async (_, _) => await FindStreamsAsync();
+        watch.Click += async (_, _) => await WatchStreamAsync();
         format.SelectedIndexChanged += (_, _) =>
         {
             if (!updatingControls)
@@ -141,6 +160,14 @@ internal sealed class MainWindow : Form
         {
             if (Selected is not DownloadJob job || !CanRetry(job))
                 return;
+            if (job.Options.Engine == DownloadEngine.Live)
+            {
+                var retryJob = new DownloadJob(job.Uri, job.Options);
+                jobs.Add(retryJob);
+                RefreshQueue();
+                await RunQueueAsync(retryJob);
+                return;
+            }
             job.State = JobState.Queued;
             job.Percent = 0;
             job.Detail = job.Options.Summary;
@@ -154,9 +181,16 @@ internal sealed class MainWindow : Form
             {
                 jobs.Remove(job);
                 RefreshQueue();
+                if (job.Options.Engine == DownloadEngine.Live)
+                    SaveRecordingHistory();
             }
         };
-        clear.Click += (_, _) => { jobs.RemoveAll(job => job.State == JobState.Complete); RefreshQueue(); };
+        clear.Click += (_, _) =>
+        {
+            jobs.RemoveAll(job => job.State == JobState.Complete);
+            RefreshQueue();
+            SaveRecordingHistory();
+        };
         details.Click += (_, _) => ShowActivity();
         open.Click += (_, _) => ShowFiles();
         savedTags.Click += (_, _) =>
@@ -174,6 +208,7 @@ internal sealed class MainWindow : Form
                 await CheckUpdatesOnStartupAsync(updateCheck.Token);
         };
         UpdateInput();
+        RefreshQueue();
     }
 
     private Control Header()
@@ -270,8 +305,10 @@ internal sealed class MainWindow : Form
             catch (ExternalException exception) { Say(exception.Message, bad: true); }
         };
         var options = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
+        liveQualityField = OptionField(Ui.Label("Stream quality"), streamQuality);
+        findStreams.Margin = watch.Margin = new Padding(3, 17, 5, 0);
         options.Controls.AddRange([OptionField(Ui.Label("Source"), mode), OptionField(formatLabel, format),
-            OptionField(qualityLabel, quality), reviewTags]);
+            OptionField(qualityLabel, quality), reviewTags, liveQualityField, findStreams, watch]);
         reviewTags.Margin = new Padding(10, 24, 0, 0);
         reviewTags.Text = "Review music tags";
         card.Controls.Add(options, 0, 2);
@@ -456,7 +493,7 @@ internal sealed class MainWindow : Form
 
     private void SyncSettingsRows()
     {
-        bool showFormat = currentEngine != DownloadEngine.Gallery;
+        bool showFormat = currentEngine is DownloadEngine.Video or DownloadEngine.Music;
         bool showQuality = showFormat && SelectedFormat?.Value is not ("wav" or "flac");
         bool showTags = currentEngine == DownloadEngine.Video && MusicTagWriter.Supports(SelectedFormat?.Value);
         if (format.Parent is Control formatField)
@@ -464,6 +501,11 @@ internal sealed class MainWindow : Form
         if (quality.Parent is Control qualityField)
             qualityField.Visible = showQuality;
         reviewTags.Visible = showTags;
+        bool live = currentEngine == DownloadEngine.Live;
+        if (liveQualityField is not null)
+            liveQualityField.Visible = live;
+        findStreams.Visible = watch.Visible = live;
+        download.Text = live ? "Record now" : "Download now";
     }
 
     private FormatPreference Profile(DownloadEngine engine) => profiles.TryGetValue(engine, out var profile) && profile is not null
@@ -481,6 +523,12 @@ internal sealed class MainWindow : Form
 
     private DownloadOptions Options(DownloadEngine engine)
     {
+        if (engine == DownloadEngine.Live)
+        {
+            string quality = (streamQuality.SelectedItem as Choice)?.Value ?? "best";
+            return new(engine, folder.Text, $"Recording · {quality}")
+                { StreamQuality = quality, RemuxRecording = settings.RemuxRecording };
+        }
         if (engine == DownloadEngine.Gallery)
             return new(engine, folder.Text, "Images") { GalleryRange = settings.GalleryRange, Metadata = settings.GalleryMetadata };
         Choice[] formats = engine == DownloadEngine.Music ? MusicFormats : VideoFormats;
@@ -499,9 +547,67 @@ internal sealed class MainWindow : Form
         };
     }
 
+    private static Choice[] StreamQualities(IEnumerable<string> names) => names.Select(name => new Choice(
+        name == "best" ? "Best available" : name == "worst" ? "Lowest available" : name, name)).ToArray();
+
+    private Uri? SingleLiveLink()
+    {
+        string[] entries = Entries();
+        if (entries.Length == 1 && TryLink(entries[0], out Uri? url))
+            return url;
+        Say("Paste one livestream URL to check qualities or watch in VLC.", bad: true);
+        return null;
+    }
+
+    private async Task FindStreamsAsync()
+    {
+        if (SingleLiveLink() is not Uri url)
+            return;
+        using var lookup = new CancellationTokenSource();
+        streamLookup = lookup;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lookup.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        RefreshButtons();
+        Say("Looking up available stream qualities.");
+        try
+        {
+            string[] names = await LiveStreams.QualitiesAsync(url, timeout.Token);
+            lookup.Token.ThrowIfCancellationRequested();
+            string? selected = (streamQuality.SelectedItem as Choice)?.Value;
+            Ui.Fill(streamQuality, StreamQualities(names), Array.IndexOf(names, selected));
+            Say("Select a quality, then watch or record.");
+        }
+        catch (OperationCanceledException) when (lookup.IsCancellationRequested) { }
+        catch (OperationCanceledException) { Say("Stream quality lookup timed out. Try again.", bad: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or Win32Exception)
+        { Say(error.Message, bad: true); }
+        finally
+        {
+            streamLookup = null;
+            if (!IsDisposed)
+                RefreshButtons();
+        }
+    }
+
+    private async Task WatchStreamAsync()
+    {
+        if (SingleLiveLink() is not Uri url)
+            return;
+        if (!Tools.IsReady(DownloadEngine.Live) || Tools.Executable("VLC") is null)
+        {
+            Say("Watching requires Streamlink and VLC. Locate them in Settings → Tool paths.", bad: true);
+            return;
+        }
+        var options = Options(DownloadEngine.Live) with { WatchLive = true, FormatLabel = "VLC playback" };
+        var job = new DownloadJob(url, options);
+        jobs.Add(job);
+        RefreshQueue();
+        await RunQueueAsync(job);
+    }
+
     private async Task AddAndMaybeStartAsync(bool runNow)
     {
-        if (runNow && operation is not null)
+        if (runNow && (operation is not null || streamLookup is not null))
             return;
         RememberFormat();
         var existing = jobs.Where(job => job.State is JobState.Queued or JobState.Downloading)
@@ -561,9 +667,9 @@ internal sealed class MainWindow : Form
             await RunQueueAsync();
     }
 
-    private async Task RunQueueAsync()
+    private async Task RunQueueAsync(DownloadJob? only = null)
     {
-        if (operation is not null)
+        if (operation is not null || streamLookup is not null)
             return;
         using var cancellation = new CancellationTokenSource();
         operation = cancellation;
@@ -573,7 +679,8 @@ internal sealed class MainWindow : Form
         try
         {
             while (!cancellation.IsCancellationRequested
-                && jobs.FindIndex(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine)) is int index && index >= 0)
+                && jobs.FindIndex(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine)
+                    && (only is null || job == only)) is int index && index >= 0)
             {
                 var job = jobs[index];
                 running = job;
@@ -587,49 +694,71 @@ internal sealed class MainWindow : Form
                 ChangedJob();
                 try
                 {
-                    Directory.CreateDirectory(job.Options.Folder);
-                    string? videoId = job.Options.Tags is null ? null : Tools.YouTubeVideoId(job.Uri);
-                    string? existingAudio = videoId is null ? null
-                        : MusicTagWriter.FindAudio(null, job.Options.Folder, job.Options.Container, videoId);
-                    int code = existingAudio is null
-                        ? await Tools.DownloadMediaAsync(job.Uri, job.Options, output.Add, cancellation.Token) : 0;
-                    DrainOutput();
-                    if (code == 0)
+                    if (job.Options.Engine == DownloadEngine.Live)
                     {
-                        string? tagNote = null;
-                        if (job.Options.Tags is MusicTags tags)
+                        if (job.Options.WatchLive)
+                            await LiveStreams.WatchAsync(job.Uri, job.Options.StreamQuality, output.Add, cancellation.Token);
+                        else
                         {
-                            string? mediaId = job.MediaId ?? videoId;
-                            string? audio = existingAudio ?? MusicTagWriter.FindAudio(job.FilePath, job.Options.Folder,
-                                job.Options.Container, mediaId);
-                            if (audio is null)
-                                throw new IOException("Could not identify a single audio file for these tags. The download was kept.");
-                            job.FilePath = audio;
-                            Say("Embedding music tags and artwork…");
-                            tagNote = await MusicTagWriter.WriteAsync(audio, job.Options.Folder, tags, output.Add, cancellation.Token);
-                            DrainOutput();
-                            job.FilePath = MusicTagWriter.RenameAudio(audio, tags, mediaId);
-                            if (tags.Title.Length > 0)
-                                job.Title = tags.Title;
+                            Directory.CreateDirectory(job.Options.Folder);
+                            await LiveStreams.RecordAsync(job.Uri, job.Options, output.Add, cancellation.Token);
                         }
+                        DrainOutput();
                         job.State = JobState.Complete;
-                        job.Percent = 100;
-                        job.Detail = tagNote ?? (job.FilePath is string path ? Path.GetFileName(path) : "Saved in the selected folder.");
+                        if (job.Options.WatchLive)
+                            job.Detail = "VLC playback ended.";
                         job.FinishActivity();
                         complete++;
                     }
                     else
                     {
-                        job.State = JobState.Failed;
-                        job.Detail = $"{Tools.Label(job.Options.Engine)} exited with code {code}. Select Activity for details.";
-                        failed++;
+                        Directory.CreateDirectory(job.Options.Folder);
+                        string? videoId = job.Options.Tags is null ? null : Tools.YouTubeVideoId(job.Uri);
+                        string? existingAudio = videoId is null ? null
+                            : MusicTagWriter.FindAudio(null, job.Options.Folder, job.Options.Container, videoId);
+                        int code = existingAudio is null
+                            ? await Tools.DownloadMediaAsync(job.Uri, job.Options, output.Add, cancellation.Token) : 0;
+                        DrainOutput();
+                        if (code == 0)
+                        {
+                            string? tagNote = null;
+                            if (job.Options.Tags is MusicTags tags)
+                            {
+                                string? mediaId = job.MediaId ?? videoId;
+                                string? audio = existingAudio ?? MusicTagWriter.FindAudio(job.FilePath, job.Options.Folder,
+                                    job.Options.Container, mediaId);
+                                if (audio is null)
+                                    throw new IOException("Could not identify a single audio file for these tags. The download was kept.");
+                                job.FilePath = audio;
+                                Say("Embedding music tags and artwork…");
+                                tagNote = await MusicTagWriter.WriteAsync(audio, job.Options.Folder, tags, output.Add, cancellation.Token);
+                                DrainOutput();
+                                job.FilePath = MusicTagWriter.RenameAudio(audio, tags, mediaId);
+                                if (tags.Title.Length > 0)
+                                    job.Title = tags.Title;
+                            }
+                            job.State = JobState.Complete;
+                            job.Percent = 100;
+                            job.Detail = tagNote ?? (job.FilePath is string path ? Path.GetFileName(path) : "Saved in the selected folder.");
+                            job.FinishActivity();
+                            complete++;
+                        }
+                        else
+                        {
+                            job.State = JobState.Failed;
+                            job.Detail = $"{Tools.Label(job.Options.Engine)} exited with code {code}. Select Activity for details.";
+                            failed++;
+                        }
                     }
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                 {
                     DrainOutput();
                     job.State = JobState.Stopped;
-                    job.Detail = "Select Retry to resume where the engine can.";
+                    job.Detail = job.Options.Engine == DownloadEngine.Live
+                        ? job.Options.WatchLive ? "VLC playback stopped."
+                            : HasFile(job) ? $"Recording kept. {job.Detail}" : "Stopped before any media was recorded."
+                        : "Select Retry to resume where the engine can.";
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception)
                 {
@@ -640,11 +769,19 @@ internal sealed class MainWindow : Form
                     failed++;
                 }
                 ChangedJob();
+                if (job.Options.Engine == DownloadEngine.Live && !job.Options.WatchLive)
+                    SaveRecordingHistory();
+            }
+            if (only is not null)
+            {
+                Say(only.Detail, only.State == JobState.Failed);
+                return;
             }
             string[] missing = jobs.Where(job => job.State == JobState.Queued && !Tools.IsReady(job.Options.Engine))
                 .Select(job => Tools.Label(job.Options.Engine)).Distinct().ToArray();
             if (cancellation.IsCancellationRequested)
-                Say("Queue paused. Use Start queue for the remaining links, or Retry for the stopped download.");
+                Say(running is { Options.Engine: DownloadEngine.Live } live ? live.Detail
+                    : "Queue paused. Use Start queue for the remaining links, or Retry for the stopped download.");
             else if (missing.Length > 0)
                 Say($"Some links are waiting for {string.Join(", ", missing)}. Open Tool paths.", bad: true);
             else
@@ -700,10 +837,19 @@ internal sealed class MainWindow : Form
     }
 
     private static bool CanRetry(DownloadJob job) => job.State is JobState.Stopped or JobState.Failed;
+    private static bool HasFile(DownloadJob job) => job.FilePath is string path && File.Exists(path);
+
+    private void SaveRecordingHistory()
+    {
+        try { recordingHistory.Save(jobs); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { Say("Could not save recording history. Recording files are still in the selected folder.", bad: true); }
+    }
 
     private static string JobStatus(DownloadJob job) => job.State switch
     {
         JobState.Queued when !Tools.IsReady(job.Options.Engine) => "Tool missing",
+        JobState.Downloading when job.Options.Engine == DownloadEngine.Live => job.Options.WatchLive ? "Playing in VLC" : "Recording",
         JobState.Downloading when job.Percent > 0 => $"{job.Percent}%",
         _ => job.State.ToString()
     };
@@ -736,16 +882,20 @@ internal sealed class MainWindow : Form
     {
         bool idle = operation is null;
         bool hasInput = links.TextLength > 0;
-        download.Enabled = idle && hasInput;
-        add.Enabled = hasInput;
+        bool readyToStart = idle && streamLookup is null;
+        download.Enabled = readyToStart && hasInput;
+        findStreams.Enabled = watch.Enabled = readyToStart && hasInput;
+        streamQuality.Enabled = streamLookup is null;
+        add.Enabled = hasInput && streamLookup is null;
         settingsMenu.Enabled = updates.Enabled = idle;
-        start.Enabled = idle && jobs.Any(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine));
+        start.Enabled = readyToStart && jobs.Any(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine));
         stop.Enabled = !idle && operation?.IsCancellationRequested == false;
         if (Selected is DownloadJob selected)
         {
-            retry.Enabled = idle && CanRetry(selected) && Tools.IsReady(selected.Options.Engine);
+            retry.Enabled = readyToStart && CanRetry(selected) && Tools.IsReady(selected.Options.Engine);
             remove.Enabled = selected != running;
-            open.Enabled = selected.State == JobState.Complete;
+            open.Enabled = selected.Options.Engine == DownloadEngine.Live
+                ? selected != running && HasFile(selected) : selected.State == JobState.Complete;
         }
         else
             retry.Enabled = open.Enabled = remove.Enabled = false;
@@ -821,6 +971,7 @@ internal sealed class MainWindow : Form
             operation.Cancel();
             return;
         }
+        streamLookup?.Cancel();
         SaveSettings();
         base.OnFormClosing(e);
     }

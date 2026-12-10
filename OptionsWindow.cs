@@ -14,6 +14,7 @@ internal sealed class OptionsWindow : Form
     private readonly CheckBox metadata = Check("Embed media metadata");
     private readonly CheckBox lyrics = Check("Save synced lyrics (.lrc) when available");
     private readonly CheckBox galleryMetadata = Check("Save metadata JSON alongside images");
+    private readonly CheckBox remux = Check("Remux finished recordings to MP4 with FFmpeg");
     private readonly TextBox galleryRange = Ui.Input("Image range");
     private readonly ComboBox provider = Ui.Select("Audio source");
     private readonly Label error = Ui.Label("");
@@ -66,6 +67,10 @@ internal sealed class OptionsWindow : Form
                 content.Controls.AddRange([Ui.Label("Audio source"), Field(provider), lyrics,
                     Ui.Label("spotDL adds cover art and tags when available.", muted: true)]);
                 break;
+            case DownloadEngine.Live:
+                remux.Checked = settings.RemuxRecording;
+                content.Controls.AddRange([remux, Ui.Label("If remuxing fails, the original recording is kept.", muted: true)]);
+                break;
             default:
                 galleryRange.Text = settings.GalleryRange ?? "";
                 galleryRange.PlaceholderText = "For example 1-10,15";
@@ -108,6 +113,7 @@ internal sealed class OptionsWindow : Form
                     Captions = captions.Checked, Languages = codes.Length == 0 ? "en.*" : codes,
                     Thumbnail = thumbnail.Checked, Cover = cover.Checked, Metadata = metadata.Checked },
                 DownloadEngine.Music => Settings with { Provider = provider.SelectedIndex, Lyrics = lyrics.Checked },
+                DownloadEngine.Live => Settings with { RemuxRecording = remux.Checked },
                 _ => Settings with { GalleryRange = range.Length == 0 ? null : range, GalleryMetadata = galleryMetadata.Checked }
             };
             DialogResult = DialogResult.OK;

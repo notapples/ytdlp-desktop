@@ -3,6 +3,18 @@ using System.Drawing.Imaging;
 using System.Text.Json;
 using YtDlpDesktop;
 
+if (args.Contains("--play-and-exit") && Environment.GetEnvironmentVariable("YTDLP_TEST_PLAYER_OUTPUT") is string playerLog)
+{
+    using var input = Console.OpenStandardInput();
+    byte[] buffer = new byte[8192];
+    long total = 0;
+    int count;
+    while ((count = await input.ReadAsync(buffer)) > 0)
+        total += count;
+    File.WriteAllText(playerLog, total.ToString());
+    return;
+}
+
 const string source = """
     {"title":"Example Artist - Example Song (Official Audio)","release_date":"20250401"}
     """;
@@ -17,6 +29,11 @@ if (videoId != "RctnuYJ0vuE" || Tools.YouTubeVideoId(new Uri("https://www.youtub
 var work = Directory.CreateTempSubdirectory("yt-dlp-tagging-smoke-");
 try
 {
+    if (args.Contains("--streamlink"))
+    {
+        await LiveSmoke.RunAsync(work.FullName);
+        return;
+    }
     var presets = new MusicTagPresets(Path.Combine(work.FullName, "presets"));
     var savedTags = new MusicTags("Smoke", "Cowbell Cult", Album: "Cowbell Cult, Vol. 1",
         Cover: new CoverChoice(YouTubeVideoId: videoId));

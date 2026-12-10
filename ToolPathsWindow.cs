@@ -2,17 +2,20 @@ namespace YtDlpDesktop;
 
 internal sealed class ToolPathsWindow : Form
 {
+    private readonly CancellationTokenSource lifetime = new();
+
     internal ToolPathsWindow()
     {
         Ui.Style(this);
         Text = "Tool paths";
-        ClientSize = new Size(716, 368);
+        ClientSize = new Size(760, 460);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ShowInTaskbar = false;
         MinimizeBox = MaximizeBox = false;
         Tools.RefreshDiscovery();
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 4, RowCount = 9 };
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 4,
+            RowCount = Tools.ToolNames.Length + 4 };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -26,20 +29,28 @@ internal sealed class ToolPathsWindow : Form
         table.SetColumnSpan(help, 4);
         table.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
         table.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        var version = Ui.Label("", muted: true);
         for (int index = 0; index < Tools.ToolNames.Length; index++)
         {
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
-            AddTool(table, index + 2, Tools.ToolNames[index]);
+            AddTool(table, index + 2, Tools.ToolNames[index], version);
         }
+        int footer = Tools.ToolNames.Length + 2;
+        table.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        table.Controls.Add(version, 0, footer);
+        table.SetColumnSpan(version, 4);
         var done = Ui.Button("Done", primary: true);
         done.Anchor = AnchorStyles.Right;
         done.DialogResult = DialogResult.OK;
-        table.Controls.Add(done, 3, 8);
+        table.Controls.Add(done, 3, footer + 1);
         AcceptButton = CancelButton = done;
         Controls.Add(table);
+        Shown += async (_, _) => await UpdateVersionAsync(version);
+        FormClosed += (_, _) => lifetime.Cancel();
+        Disposed += (_, _) => lifetime.Dispose();
     }
 
-    private void AddTool(TableLayoutPanel table, int row, string name)
+    private void AddTool(TableLayoutPanel table, int row, string name, Label version)
     {
         var label = Ui.Label(name);
         var path = Ui.Input($"{name} executable path");
@@ -62,7 +73,7 @@ internal sealed class ToolPathsWindow : Form
             reset.Enabled = Tools.IsLinked(name);
         }
 
-        browse.Click += (_, _) =>
+        browse.Click += async (_, _) =>
         {
             bool companion = Tools.CompanionNames.Contains(name, StringComparer.OrdinalIgnoreCase);
             string filename = name.ToLowerInvariant() + ".exe";
@@ -77,13 +88,39 @@ internal sealed class ToolPathsWindow : Form
             }
             Tools.Link(name, picker.FileName);
             Update();
+            if (name == "Streamlink")
+                await UpdateVersionAsync(version);
         };
-        reset.Click += (_, _) =>
+        reset.Click += async (_, _) =>
         {
             Tools.Unlink(name);
             Tools.RefreshDiscovery();
             Update();
+            if (name == "Streamlink")
+                await UpdateVersionAsync(version);
         };
         Update();
+    }
+
+    private async Task UpdateVersionAsync(Label label)
+    {
+        string? executable = Tools.Executable(DownloadEngine.Live);
+        label.Text = executable is null ? "Streamlink is optional and was not found." : "Checking Streamlink version…";
+        if (executable is null)
+            return;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        string? version = null;
+        try
+        {
+            int code = await Tools.RunEngineAsync(DownloadEngine.Live, Path.GetTempPath(), ["--version"], null,
+                line => { if (line.StartsWith("streamlink ", StringComparison.OrdinalIgnoreCase)) version = line; }, timeout.Token);
+            if (code != 0)
+                version = null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception or OperationCanceledException) { }
+        if (!IsDisposed && executable == Tools.Executable(DownloadEngine.Live))
+            label.Text = version is null ? "Streamlink was found, but its version check failed." : $"Available · {version}";
     }
 }

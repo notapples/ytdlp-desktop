@@ -1,6 +1,6 @@
 # yt-dlp Desktop
 
-A Windows dashboard for yt-dlp, spotDL, and gallery-dl. Each copy runs on the computer that opens it.
+A Windows dashboard for yt-dlp, spotDL, gallery-dl, and Streamlink. Each copy runs on the computer that opens it.
 
 ## Get started
 
@@ -23,6 +23,15 @@ Use the app for media you own or have permission to download.
 | **yt-dlp** | Best available video, MP4, WebM, or MKV with resolution caps from 4K to 144p. Audio-only MP3, M4A, Opus, FLAC, or WAV. Playlist ranges, captions, thumbnail files, cover art in supported formats, and embedded metadata. |
 | **spotDL** | Spotify track, album, artist, or playlist links. MP3, M4A, Opus, FLAC, WAV, or Ogg Vorbis. Audio provider, bitrate, cover art, metadata, and optional synced lyrics. |
 | **gallery-dl** | Supported image gallery links with optional file ranges and separate JSON metadata. |
+| **Streamlink** | Discover qualities, watch in VLC, or record a supported livestream. |
+
+## Livestreams
+
+Choose **Livestream · Streamlink** under **Source** and paste a direct stream or channel URL. **Find qualities** lists the available streams for one link. Select a quality, then click **Watch in VLC** to play it directly or **Record now** to save it in your download folder. You can also add recording jobs to the queue.
+
+Recording activity shows elapsed time, size, and transfer speed. **Stop queue** ends the live capture and keeps the recorded bytes. Under **Settings → Download options**, you can enable FFmpeg remuxing to MP4. If remuxing fails, the original recording remains available. Finished, stopped, and failed recordings appear in the queue after restarting. Select a recording and click **Show files** or **Activity**. **Retry** starts a new recording and keeps the earlier file.
+
+Streamlink is optional. **Settings → Tool paths** shows its version and lets you choose an executable manually. Auto-discovery checks PATH, the app directory, and Windows pipx locations, including configured `PIPX_BIN_DIR` and `PIPX_HOME`. VLC is required for playback. FFmpeg is required for remuxing and streams with separate audio and video. Use **Settings → Advanced engine arguments → Streamlink** to run Streamlink-specific CLI options.
 
 For playlists, turn on **Include linked playlists** and enter `5:` to start at item 5 or `1,3,5:8` to select specific items. A playlist-only link can still download a playlist. Resolutions depend on the source. spotDL reads Spotify metadata and matches recordings from its audio providers. Selecting a higher bitrate or a lossless output cannot add quality that the source lacks.
 

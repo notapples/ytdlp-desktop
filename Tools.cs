@@ -14,10 +14,11 @@ internal static class Tools
     private static readonly Dictionary<string, string?> Detected = new(StringComparer.OrdinalIgnoreCase);
     internal static readonly EngineChoice[] Engines =
     [
-        new(DownloadEngine.Video, "yt-dlp"), new(DownloadEngine.Music, "spotDL"), new(DownloadEngine.Gallery, "gallery-dl")
+        new(DownloadEngine.Video, "yt-dlp"), new(DownloadEngine.Music, "spotDL"), new(DownloadEngine.Gallery, "gallery-dl"),
+        new(DownloadEngine.Live, "Streamlink")
     ];
     internal static readonly string[] CompanionNames = ["ffmpeg", "ffprobe", "deno"];
-    internal static readonly string[] ToolNames = [.. Engines.Select(engine => engine.Label), .. CompanionNames];
+    internal static readonly string[] ToolNames = [.. Engines.Select(engine => engine.Label), .. CompanionNames, "VLC"];
 
     internal static string Label(DownloadEngine engine) => Engines[(int)engine].Label;
     internal static string? Executable(DownloadEngine engine) => Executable(Label(engine));
@@ -48,7 +49,24 @@ internal static class Tools
             return path;
         string filename = name.ToLowerInvariant() + ".exe";
         string[] search = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? [];
-        foreach (string entry in new[] { AppContext.BaseDirectory }.Concat(search).Append(LegacyDirectory))
+        IEnumerable<string> candidates = new[] { AppContext.BaseDirectory }.Concat(search).Append(LegacyDirectory);
+        if (name.Equals("Streamlink", StringComparison.OrdinalIgnoreCase))
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            candidates = candidates.Concat(new[] { Environment.GetEnvironmentVariable("PIPX_BIN_DIR"),
+                Environment.GetEnvironmentVariable("PIPX_GLOBAL_BIN_DIR"), Path.Combine(home, ".local", "bin") }.OfType<string>());
+            candidates = candidates.Concat(new[] { Environment.GetEnvironmentVariable("PIPX_HOME"),
+                Environment.GetEnvironmentVariable("PIPX_GLOBAL_HOME"), Path.Combine(local, "pipx", "pipx"),
+                Path.Combine(home, "pipx"), Path.Combine(home, ".local", "pipx") }.OfType<string>()
+                .Where(directory => !string.IsNullOrWhiteSpace(directory))
+                .Select(directory => Path.Combine(directory, "venvs", "streamlink", "Scripts")));
+        }
+        if (name.Equals("VLC", StringComparison.OrdinalIgnoreCase))
+            candidates = candidates.Concat(new[] { Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86) }
+                .Where(directory => directory.Length > 0).Select(directory => Path.Combine(directory, "VideoLAN", "VLC")));
+        foreach (string entry in candidates)
         {
             string directory = Environment.ExpandEnvironmentVariables(entry.Trim().Trim('"'));
             if (!Path.IsPathFullyQualified(directory))
@@ -66,6 +84,8 @@ internal static class Tools
         var start = CreateEngineProcess(options.Engine, options.Folder);
         switch (options.Engine)
         {
+            case DownloadEngine.Live:
+                throw new ArgumentException("Use the livestream runner for Streamlink jobs.", nameof(options));
             case DownloadEngine.Music:
                 start.ArgumentList.Add("download");
                 AddOption(start, "--format", options.Container!);
@@ -135,7 +155,7 @@ internal static class Tools
         CancellationToken token)
     {
         var start = CreateProcess(Executable("ffmpeg") ?? throw new FileNotFoundException(
-            "Locate your FFmpeg executable in Tool paths to embed music tags."), folder);
+            "Locate your FFmpeg executable in Tool paths."), folder);
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
         return RunAsync(start, report, token);
@@ -180,7 +200,7 @@ internal static class Tools
         }
     }
 
-    private static ProcessStartInfo CreateEngineProcess(DownloadEngine engine, string folder) =>
+    internal static ProcessStartInfo CreateEngineProcess(DownloadEngine engine, string folder) =>
         CreateProcess(Executable(engine) ?? throw new FileNotFoundException(
             $"Locate {Label(engine)} in Tool paths before running it."), folder);
 
@@ -271,22 +291,24 @@ internal static class Tools
             start.ArgumentList.Add("--embed-metadata");
     }
 
-    private static async Task<int> RunAsync(ProcessStartInfo start, Action<string> report, CancellationToken token,
-        string? input = null)
+    internal static async Task<int> RunAsync(ProcessStartInfo start, Action<string> report, CancellationToken token,
+        string? input = null, Func<Stream, Task>? readOutput = null)
     {
         using var process = new Process { StartInfo = start };
         process.OutputDataReceived += (_, entry) => { if (entry.Data is string line) report(line); };
         process.ErrorDataReceived += (_, entry) => { if (entry.Data is string line) report(line); };
         token.ThrowIfCancellationRequested();
         process.Start();
-        process.BeginOutputReadLine();
+        if (readOutput is null)
+            process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        using var stop = token.Register(() =>
+        void Stop()
         {
             try { process.Kill(entireProcessTree: true); }
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception exception) { report(exception.Message); }
-        });
+        }
+        using var stop = token.Register(Stop);
         try
         {
             if (!string.IsNullOrEmpty(input))
@@ -299,6 +321,17 @@ internal static class Tools
         {
             try { process.StandardInput.Close(); }
             catch (IOException) { }
+        }
+        try
+        {
+            if (readOutput is not null)
+                await readOutput(process.StandardOutput.BaseStream);
+        }
+        catch
+        {
+            Stop();
+            await process.WaitForExitAsync();
+            throw;
         }
         await process.WaitForExitAsync();
         token.ThrowIfCancellationRequested();
