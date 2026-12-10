@@ -706,7 +706,7 @@ internal sealed class MainWindow : Form
                         DrainOutput();
                         job.State = JobState.Complete;
                         if (job.Options.WatchLive)
-                            job.Detail = "VLC playback ended.";
+                            job.Detail = "Stream ended. VLC can finish playing buffered media.";
                         job.FinishActivity();
                         complete++;
                     }

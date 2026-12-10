@@ -42,7 +42,7 @@ internal static class LiveStreams
     {
         string vlc = Tools.Executable("VLC") ?? throw new FileNotFoundException("VLC is missing. Locate vlc.exe in Settings → Tool paths.");
         await RunStreamAsync(url, quality, Path.GetTempPath(),
-            ["--player", vlc, "--player-args", "--no-one-instance --play-and-exit {playerinput}"], report, token);
+            ["--player", vlc, "--player-no-close", "--player-args", "--no-one-instance --play-and-exit {playerinput}"], report, token);
     }
 
     internal static async Task RecordAsync(Uri url, DownloadOptions options, Action<string> report, CancellationToken token)

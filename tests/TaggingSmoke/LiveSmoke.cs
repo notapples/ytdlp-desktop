@@ -74,6 +74,8 @@ internal static class LiveSmoke
             {
                 string[] files = Directory.GetFiles(folder, "*.ts");
                 await LiveStreams.WatchAsync(vod, "best", Console.WriteLine, timeout.Token);
+                for (int attempt = 0; attempt < 30 && !File.Exists(playerLog); attempt++)
+                    await Task.Delay(100, timeout.Token);
                 Require(long.TryParse(File.ReadAllText(playerLog), out long played) && played > 0
                     && Directory.GetFiles(folder, "*.ts").SequenceEqual(files), "Player did not receive a streamed recording.");
             }
@@ -87,7 +89,8 @@ internal static class LiveSmoke
         finally
         {
             listener.Stop();
-            await server;
+            try { await server; }
+            catch (Exception error) when (error is HttpListenerException or ObjectDisposedException) { }
         }
     }
 
@@ -119,7 +122,7 @@ internal static class LiveSmoke
                 finally { context.Response.Close(); }
             }
         }
-        catch (Exception error) when (error is HttpListenerException or ObjectDisposedException && !listener.IsListening) { }
+        catch (ObjectDisposedException) { }
     }
 
     private static string ReportedFile(IEnumerable<string> messages) => JsonSerializer.Deserialize<string>(
