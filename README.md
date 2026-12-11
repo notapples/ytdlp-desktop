@@ -1,6 +1,14 @@
 # yt-dlp Desktop
 
-A Windows dashboard for yt-dlp, spotDL, gallery-dl, and Streamlink. Each copy runs on the computer that opens it.
+An all-in-one Windows downloader that wraps **yt-dlp**, **spotDL**, **gallery-dl**, and **Streamlink** behind buttons — no command line. Paste a link, pick a format, download. FFmpeg, FFprobe, and Deno are detected and managed as supporting tools.
+
+## What it can do
+
+- Video & audio from yt-dlp sites (MP4/WebM/MKV up to 4K; MP3/M4A/Opus/FLAC/WAV; playlists, captions, thumbnails, metadata)
+- Spotify tracks/albums/playlists via spotDL with cover art and optional synced lyrics
+- Image galleries via gallery-dl
+- Livestreams via Streamlink — watch in VLC or record
+- Queue with retries, download history, in-app updates with SHA-256 verification, and built-in updaters for the tools themselves.
 
 ## Get started
 
