@@ -53,7 +53,7 @@ internal sealed class MainWindow : Form
     private readonly CheckBox reviewTags = new() { Text = "Review music tags before downloading", AutoSize = true };
     private readonly Label status = Ui.Label("", muted: true);
     private readonly Label counter = Ui.Label("", muted: true);
-    private readonly Label empty = Ui.Label("Paste a link above to start.", muted: true);
+    private readonly Label empty = Ui.Label("Your queue is empty", muted: true);
     private readonly Button download = Ui.Button("Download now", primary: true);
     private readonly Button add = Ui.Button("Add to queue");
     private readonly Button start = Ui.Button("Start queue");
@@ -86,8 +86,8 @@ internal sealed class MainWindow : Form
         Ui.Style(this);
         Text = "yt-dlp Desktop";
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(1000, 650);
-        MinimumSize = new Size(835, 555);
+        ClientSize = new Size(1020, 710);
+        MinimumSize = new Size(840, 670);
         settings = DesktopSettings.Load();
         profiles = settings.Profiles ?? new Dictionary<DownloadEngine, FormatPreference>
         {
@@ -105,18 +105,18 @@ internal sealed class MainWindow : Form
         SetFormatControls();
         var layout = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(22, 16, 22, 14)
+            Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(24, 16, 24, 12)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 62));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 29));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
         Controls.Add(layout);
         layout.Controls.Add(Header(), 0, 0);
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 252));
+        body.RowStyles.Add(new RowStyle(SizeType.Absolute, 294));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         body.Controls.Add(LinkCard(), 0, 0);
         body.Controls.Add(QueueCard(), 0, 1);
@@ -124,7 +124,8 @@ internal sealed class MainWindow : Form
         status.Dock = DockStyle.Fill;
         status.AutoSize = false;
         status.AutoEllipsis = true;
-        status.TextAlign = ContentAlignment.BottomLeft;
+        status.TextAlign = ContentAlignment.MiddleLeft;
+        status.Margin = new Padding(4, 4, 4, 0);
         layout.Controls.Add(status, 0, 2);
 
         links.TextChanged += (_, _) =>
@@ -217,10 +218,19 @@ internal sealed class MainWindow : Form
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var heading = Ui.Label("yt-dlp Desktop");
-        heading.Font = new Font(Font.FontFamily, 23, FontStyle.Bold);
-        heading.Margin = new Padding(0, 0, 0, 7);
-        heading.Anchor = AnchorStyles.Left | AnchorStyles.Top;
-        bar.Controls.Add(heading, 0, 0);
+        heading.Font = new Font(Font.FontFamily, 22, FontStyle.Bold);
+        heading.Margin = new Padding(0);
+        var mark = new PictureBox { Size = new Size(36, 36), SizeMode = PictureBoxSizeMode.Zoom,
+            Margin = new Padding(0, 0, 12, 0), TabStop = false };
+        if (Icon is Icon appIcon)
+        {
+            var image = appIcon.ToBitmap();
+            mark.Image = image;
+            mark.Disposed += (_, _) => image.Dispose();
+        }
+        var brand = Ui.Row(mark, heading);
+        brand.Anchor = AnchorStyles.Left;
+        bar.Controls.Add(brand, 0, 0);
         var menu = new ContextMenuStrip { BackColor = Ui.Surface, ForeColor = Ui.Ink, Font = Font };
         menu.Items.Add("Download options", null, (_, _) =>
         {
@@ -244,7 +254,7 @@ internal sealed class MainWindow : Form
         settingsMenu.Click += (_, _) => menu.Show(settingsMenu, new Point(0, settingsMenu.Height));
         Disposed += (_, _) => menu.Dispose();
         var actions = Ui.Row(savedTags, settingsMenu, updates);
-        actions.Anchor = AnchorStyles.Right | AnchorStyles.Top;
+        actions.Anchor = AnchorStyles.Right;
         bar.Controls.Add(actions, 1, 0);
         return bar;
     }
@@ -279,13 +289,14 @@ internal sealed class MainWindow : Form
     private Control LinkCard()
     {
         var card = Card(5);
-        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
         card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 54));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        var heading = Ui.Label("Paste a link to download");
-        heading.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
+        var heading = Ui.Label("New download");
+        heading.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
+        heading.Margin = Padding.Empty;
         card.Controls.Add(heading, 0, 0);
         links.Dock = DockStyle.Fill;
         links.PlaceholderText = "Paste one link per line, or drop links here";
@@ -297,7 +308,7 @@ internal sealed class MainWindow : Form
             if (e.Data?.GetData(DataFormats.UnicodeText) is string text)
                 Paste(text);
         };
-        card.Controls.Add(links, 0, 1);
+        card.Controls.Add(Ui.LinkField(links), 0, 1);
         var paste = Ui.Button("Paste");
         paste.Click += (_, _) =>
         {
@@ -305,22 +316,29 @@ internal sealed class MainWindow : Form
             catch (ExternalException exception) { Say(exception.Message, bad: true); }
         };
         var options = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
-        liveQualityField = OptionField(Ui.Label("Stream quality"), streamQuality);
+        liveQualityField = OptionField(Ui.Label("Stream quality"), streamQuality, width: 172);
         findStreams.Margin = watch.Margin = new Padding(3, 17, 5, 0);
-        options.Controls.AddRange([OptionField(Ui.Label("Source"), mode), OptionField(formatLabel, format),
+        options.Controls.AddRange([OptionField(Ui.Label("Source"), mode, width: 232), OptionField(formatLabel, format),
             OptionField(qualityLabel, quality), reviewTags, liveQualityField, findStreams, watch]);
         reviewTags.Margin = new Padding(10, 24, 0, 0);
         reviewTags.Text = "Review music tags";
         card.Controls.Add(options, 0, 2);
         card.Controls.Add(FolderRow(), 0, 3);
-        card.Controls.Add(Ui.Row(download, paste, add), 0, 4);
+        var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        footer.Controls.Add(Ui.Label("Ctrl + Enter to start", muted: true), 0, 0);
+        var actions = Ui.Row(paste, add, download);
+        actions.Anchor = AnchorStyles.Right;
+        footer.Controls.Add(actions, 1, 0);
+        card.Controls.Add(footer, 0, 4);
         SyncSettingsRows();
         return card;
     }
 
-    private static Control OptionField(Label label, ComboBox selector)
+    private static Control OptionField(Label label, ComboBox selector, int width = 152)
     {
-        var field = new TableLayoutPanel { Width = 172, Height = 51, ColumnCount = 1, RowCount = 2,
+        var field = new TableLayoutPanel { Width = width, Height = 51, ColumnCount = 1, RowCount = 2,
             Margin = new Padding(0, 0, 8, 0) };
         field.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         field.RowStyles.Add(new RowStyle(SizeType.Absolute, 21));
@@ -341,7 +359,8 @@ internal sealed class MainWindow : Form
         folder.Dock = DockStyle.None;
         folder.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         row.Controls.Add(folder, 1, 0);
-        var browse = Ui.Button("Change folder");
+        var browse = Ui.Button("Change");
+        browse.AccessibleName = "Change download folder";
         var show = Ui.Button("Open folder");
         browse.Click += (_, _) =>
         {
@@ -358,11 +377,12 @@ internal sealed class MainWindow : Form
     private Control QueueCard()
     {
         var card = Card(3, Padding.Empty);
-        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
+        card.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
         var heading = Ui.Label("Download queue");
-        heading.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
+        heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
+        heading.Margin = Padding.Empty;
         var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = Padding.Empty };
         head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -389,26 +409,30 @@ internal sealed class MainWindow : Form
         queue.CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal;
         queue.ColumnHeadersBorderStyle = DataGridViewHeaderBorderStyle.None;
         queue.EnableHeadersVisualStyles = false;
-        queue.RowTemplate.Height = 31;
+        queue.RowTemplate.Height = 40;
+        queue.ColumnHeadersHeight = 30;
+        queue.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.DisableResizing;
         queue.DefaultCellStyle.BackColor = Ui.Field;
         queue.DefaultCellStyle.ForeColor = Ui.Ink;
         queue.DefaultCellStyle.SelectionBackColor = Ui.Selected;
         queue.DefaultCellStyle.SelectionForeColor = Ui.Ink;
-        queue.DefaultCellStyle.Padding = new Padding(5, 0, 5, 0);
+        queue.DefaultCellStyle.Padding = new Padding(10, 0, 8, 0);
         queue.ColumnHeadersDefaultCellStyle.BackColor = Ui.Surface;
         queue.ColumnHeadersDefaultCellStyle.ForeColor = Ui.Muted;
         queue.ColumnHeadersDefaultCellStyle.SelectionBackColor = Ui.Surface;
         queue.ColumnHeadersDefaultCellStyle.SelectionForeColor = Ui.Muted;
-        queue.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Link or title", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
+        queue.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Item", AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill,
             SortMode = DataGridViewColumnSortMode.NotSortable });
-        queue.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Status", Width = 125, SortMode = DataGridViewColumnSortMode.NotSortable });
+        queue.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Source", Width = 126, SortMode = DataGridViewColumnSortMode.NotSortable });
+        queue.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Status", Width = 138, SortMode = DataGridViewColumnSortMode.NotSortable });
         queue.CellValueNeeded += (_, e) =>
         {
             if ((uint)e.RowIndex >= (uint)jobs.Count)
                 return;
             DownloadJob job = jobs[e.RowIndex];
-            e.Value = e.ColumnIndex == 0 ? job.Title : JobStatus(job);
+            e.Value = e.ColumnIndex switch { 0 => job.Title, 1 => Tools.Label(job.Options.Engine), _ => JobStatus(job) };
         };
+        queue.CellPainting += PaintQueueStatus;
         queue.CellToolTipTextNeeded += (_, e) =>
         {
             if ((uint)e.RowIndex < (uint)jobs.Count)
@@ -421,22 +445,55 @@ internal sealed class MainWindow : Form
         empty.AutoSize = false;
         empty.Dock = DockStyle.Fill;
         empty.TextAlign = ContentAlignment.MiddleCenter;
+        empty.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
         rows.Controls.Add(empty);
         card.Controls.Add(rows, 0, 1);
-        var actions = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, Margin = Padding.Empty };
-        actions.Controls.AddRange([start, stop, retry, details, open, remove]);
-        foreach (Control child in actions.Controls)
-            child.Padding = new Padding(6, 0, 6, 0);
+        var actions = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        actions.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        actions.Controls.Add(Ui.Row(start, stop), 0, 0);
+        actions.Controls.Add(Ui.Row(open, details, retry, remove), 1, 0);
         card.Controls.Add(actions, 0, 2);
         return card;
     }
 
     private static TableLayoutPanel Card(int rows, Padding? margin = null)
     {
-        var card = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Ui.Surface, ColumnCount = 1, RowCount = rows,
-            Padding = new Padding(12, 8, 12, 8), Margin = margin ?? new Padding(0, 0, 0, 10) };
+        var card = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.Transparent, ColumnCount = 1, RowCount = rows,
+            Padding = new Padding(18, 12, 18, 10), Margin = margin ?? new Padding(0, 0, 0, 14) };
+        card.Paint += (_, e) => Ui.Rounded(e.Graphics, card.ClientRectangle, card.DeviceDpi * 16 / 96, Ui.Surface, Ui.Line);
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         return card;
+    }
+
+    private void PaintQueueStatus(object? sender, DataGridViewCellPaintingEventArgs e)
+    {
+        if (e.ColumnIndex != 2 || (uint)e.RowIndex >= (uint)jobs.Count
+            || e.FormattedValue is not string label || e.Graphics is not Graphics graphics)
+            return;
+        var (ink, fill) = jobs[e.RowIndex].State switch
+        {
+            JobState.Complete => (Ui.Mint, Color.FromArgb(32, 63, 52)),
+            JobState.Downloading => (Color.FromArgb(164, 211, 255), Color.FromArgb(35, 57, 76)),
+            JobState.Failed => (Ui.Error, Color.FromArgb(72, 41, 44)),
+            JobState.Stopped => (Color.FromArgb(249, 209, 148), Color.FromArgb(67, 52, 32)),
+            _ => (Ui.Muted, Ui.Surface)
+        };
+        e.Paint(e.ClipBounds, e.PaintParts & ~DataGridViewPaintParts.ContentForeground);
+        int inset = queue.DeviceDpi * 8 / 96;
+        int height = queue.DeviceDpi * 24 / 96;
+        Font font = e.CellStyle?.Font ?? queue.Font;
+        int width = Math.Min(e.CellBounds.Width - (inset * 2), TextRenderer.MeasureText(label, font).Width + inset * 2);
+        if (width > 0)
+        {
+            var badge = new Rectangle(e.CellBounds.Left + inset, e.CellBounds.Top + (e.CellBounds.Height - height) / 2,
+                width, height);
+            Ui.Rounded(graphics, badge, height / 2, fill, Color.Transparent);
+            TextRenderer.DrawText(graphics, label, font, Rectangle.Inflate(badge, -inset / 2, 0), ink,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis
+                | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        }
+        e.Handled = true;
     }
 
     private DownloadJob? Selected => queue.CurrentCell is DataGridViewCell cell && (uint)cell.RowIndex < (uint)jobs.Count
