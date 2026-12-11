@@ -26,6 +26,24 @@ string? videoId = Tools.YouTubeVideoId(new Uri(radio));
 if (videoId != "RctnuYJ0vuE" || Tools.YouTubeVideoId(new Uri("https://www.youtube.com/playlist?list=RD123")) is not null)
     throw new InvalidOperationException("Could not identify a single YouTube video in a radio link.");
 
+const string catalog = """
+    {"id":"abcdefghijk","track":"Example Song","artists":["Example Artist"],"album":"Example Album",
+    "thumbnails":[{"width":1200,"height":1200,"url":"https://example.com/untrusted"},
+    {"width":640,"height":640,"url":"https://lh3.googleusercontent.com/album-art"},
+    {"width":1280,"height":720,"url":"https://i.ytimg.com/video-thumbnail"}]}
+    """;
+var catalogMatch = MusicLookup.ReadYouTubeMusicMatch(catalog, requireCatalogTags: true);
+if (catalogMatch?.Tags is not { Artist: "Example Artist", Album: "Example Album",
+    Cover: { YouTubeMusicArtwork: "https://lh3.googleusercontent.com/album-art", YouTubeVideoId: "abcdefghijk" } })
+    throw new InvalidOperationException("YouTube Music catalog tags or artwork were not identified.");
+const string flat = """{"id":"abcdefghijk","title":"Example Song","uploader":"Example Artist"}""";
+if (MusicLookup.ReadYouTubeMusicMatch(flat, requireCatalogTags: true) is not null
+    || MusicLookup.ReadYouTubeMusicMatch(flat, requireCatalogTags: false)?.Tags.Artist != "Example Artist")
+    throw new InvalidOperationException("Search suggestions and automatic YouTube Music matches need different evidence.");
+var supplemented = catalogMatch.Tags.WithFallback(new MusicTags("Alternate title", Album: "Wrong album", Track: "4"));
+if (supplemented.Title != "Example Song" || supplemented.Album != "Example Album" || supplemented.Track != "4")
+    throw new InvalidOperationException("Fallback tags should only fill missing fields.");
+
 var work = Directory.CreateTempSubdirectory("yt-dlp-tagging-smoke-");
 try
 {

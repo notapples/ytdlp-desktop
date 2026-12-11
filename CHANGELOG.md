@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- Added automatic same-video YouTube Music metadata lookup and a song picker for reuploads in **Review music tags**.
+- Added support for saving and embedding YouTube Music artwork when available.
+
 ## 0.6.0
 
 - Added Streamlink as an optional engine for livestream playback in VLC and local recording.

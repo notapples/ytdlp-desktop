@@ -14,10 +14,11 @@ internal sealed class MusicTagsWindow : Form
     private readonly TextBox track = Field("Track number");
     private readonly TextBox year = Field("Release year");
     private readonly TextBox genre = Field("Genre");
-    private readonly ComboBox matches = Ui.Select("MusicBrainz release matches");
+    private readonly ComboBox matches = Ui.Select("Music metadata matches");
     private readonly ComboBox history = Ui.Select("Saved tags history");
     private readonly Button loadSaved = Ui.Button("Load saved tags");
     private readonly Button search = Ui.Button("Search MusicBrainz");
+    private readonly Button searchYouTubeMusic = Ui.Button("Look up on YouTube Music");
     private readonly Button swap = Ui.Button("Swap title and artist");
     private readonly Button apply = Ui.Button("Use match");
     private readonly Button browse = Ui.Button("Choose cover…");
@@ -74,7 +75,8 @@ internal sealed class MusicTagsWindow : Form
         results.Controls.Add(matches, 0, 0);
         results.Controls.Add(apply, 1, 0);
         layout.Controls.Add(results, 0, 3);
-        var find = Ui.Row(search, swap);
+        var find = Ui.Row(searchYouTubeMusic, search, swap);
+        searchYouTubeMusic.Visible = videoId is not null;
         layout.Controls.Add(find, 0, 4);
         var fields = new TableLayoutPanel { ColumnCount = 2, RowCount = 7, Dock = DockStyle.Fill, Margin = Padding.Empty };
         fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 126));
@@ -115,24 +117,39 @@ internal sealed class MusicTagsWindow : Form
         if (link is not null)
             Shown += async (_, _) => await LoadInitialTagsAsync(link);
         search.Click += async (_, _) => await RunLookupAsync(SearchAsync, "Searching MusicBrainz…");
+        searchYouTubeMusic.Click += async (_, _) => await RunLookupAsync(SearchYouTubeMusicAsync, "Searching YouTube Music.");
         swap.Click += (_, _) =>
         {
             (title.Text, artist.Text) = (artist.Text, title.Text);
             matches.Items.Clear();
             status.Text = "Title and artist swapped. Search again or use your edited tags.";
         };
-        matches.SelectedIndexChanged += (_, _) => apply.Enabled = !busy && matches.SelectedItem is ReleaseMatch;
+        matches.SelectedIndexChanged += (_, _) => apply.Enabled = !busy && HasMatch;
         apply.Click += async (_, _) =>
         {
-            if (matches.SelectedItem is not ReleaseMatch match)
-                return;
-            await RunLookupAsync(async token =>
+            if (matches.SelectedItem is ReleaseMatch release)
             {
-                var tags = await MusicLookup.ReleaseAsync(match, token);
-                token.ThrowIfCancellationRequested();
-                Fill(tags);
-                status.Text = "Match loaded. Review or edit any field below.";
-            }, "Loading the release and track number…");
+                await RunLookupAsync(async token =>
+                {
+                    var tags = await MusicLookup.ReleaseAsync(release, token);
+                    token.ThrowIfCancellationRequested();
+                    Fill(tags);
+                    status.Text = "MusicBrainz match loaded. Review or edit any field below.";
+                }, "Loading the release and track number.");
+            }
+            else if (matches.SelectedItem is YouTubeMusicMatch song)
+            {
+                await RunLookupAsync(async token =>
+                {
+                    var detail = await TryYouTubeMusicTrackAsync(song.VideoId, requireCatalogTags: false, token);
+                    var tags = detail?.Tags.WithFallback(song.Tags) ?? song.Tags;
+                    if (detail?.Tags.Cover?.YouTubeMusicArtwork is null && song.Tags.Cover?.YouTubeMusicArtwork is not null)
+                        tags = tags with { Cover = song.Tags.Cover };
+                    token.ThrowIfCancellationRequested();
+                    Fill(tags, replace: true);
+                    status.Text = "YouTube Music match loaded. Review or edit any field before downloading.";
+                }, "Loading the YouTube Music match.");
+            }
         };
         browse.Click += (_, _) =>
         {
@@ -174,25 +191,88 @@ internal sealed class MusicTagsWindow : Form
 
         await RunLookupAsync(async token =>
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromSeconds(25));
-            var source = await Tools.ReadMusicSourceAsync(sourceLink, timeout.Token);
-            token.ThrowIfCancellationRequested();
-            Fill(source);
-            await SearchAsync(token);
-            var exact = matches.Items.OfType<ReleaseMatch>().Where(match =>
-                string.Equals(match.RecordingTitle, source.Title, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(match.RecordingArtist, source.Artist, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(match.Album, source.Album, StringComparison.OrdinalIgnoreCase)).Take(2).ToArray();
-            if (source.Artist.Length > 0 && source.Album.Length > 0 && exact.Length == 1)
+            MusicTags? source = null;
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
             {
-                matches.SelectedItem = exact[0];
-                var tags = await MusicLookup.ReleaseAsync(exact[0], token);
-                token.ThrowIfCancellationRequested();
-                Fill(tags);
-                status.Text = "MusicBrainz matched the title, artist and album. Review the tags below.";
+                timeout.CancelAfter(TimeSpan.FromSeconds(20));
+                try { source = await Tools.ReadMusicSourceAsync(sourceLink, timeout.Token); }
+                catch (Exception error) when (videoId is not null && !token.IsCancellationRequested
+                    && error is IOException or JsonException or OperationCanceledException) { }
             }
-        }, "Reading track details…");
+            token.ThrowIfCancellationRequested();
+            if (source is not null)
+                Fill(source);
+
+            var catalog = videoId is null ? null
+                : await TryYouTubeMusicTrackAsync(videoId, requireCatalogTags: true, token);
+            if (catalog is not null)
+            {
+                source = catalog.Tags;
+                Fill(source, replace: true);
+                status.Text = "YouTube Music matched this video. Review the tags below.";
+                if (source.AlbumArtist.Length > 0 && source.Track.Length > 0
+                    && source.Year.Length > 0 && source.Genre.Length > 0)
+                    return;
+            }
+
+            if (source is null)
+            {
+                status.Text = "Enter the title and artist, then try Look up on YouTube Music.";
+                return;
+            }
+            try
+            {
+                await SearchAsync(token);
+                var exact = matches.Items.OfType<ReleaseMatch>().Where(match =>
+                    string.Equals(match.RecordingTitle, source.Title, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(match.RecordingArtist, source.Artist, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(match.Album, source.Album, StringComparison.OrdinalIgnoreCase)
+                    && (source.Year.Length == 0 || match.Year.Length == 0 || match.Year == source.Year)).Take(2).ToArray();
+                if (source.Artist.Length > 0 && source.Album.Length > 0 && exact.Length == 1)
+                {
+                    matches.SelectedItem = exact[0];
+                    var tags = await MusicLookup.ReleaseAsync(exact[0], token);
+                    token.ThrowIfCancellationRequested();
+                    Fill(catalog is null ? tags : source.WithFallback(tags));
+                    status.Text = "MusicBrainz matched the title, artist and album. Review the tags below.";
+                }
+                if (catalog is not null)
+                    status.Text = "YouTube Music matched this video. Review the tags below.";
+            }
+            catch (Exception error) when (catalog is not null && !token.IsCancellationRequested
+                && error is HttpRequestException or JsonException or IOException or OperationCanceledException)
+            {
+                status.Text = "YouTube Music matched this video. MusicBrainz could not fill in additional tags.";
+            }
+        }, "Reading track details.");
+    }
+
+    private static async Task<YouTubeMusicMatch?> TryYouTubeMusicTrackAsync(string id, bool requireCatalogTags, CancellationToken token)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(12));
+        try { return await MusicLookup.YouTubeMusicTrackAsync(id, requireCatalogTags, timeout.Token); }
+        catch (Exception error) when (!token.IsCancellationRequested
+            && error is IOException or JsonException or OperationCanceledException)
+        { return null; }
+    }
+
+    private async Task SearchYouTubeMusicAsync(CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(title.Text))
+        {
+            status.Text = "Enter a song title. An artist name helps narrow the search.";
+            return;
+        }
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        matches.Items.Clear();
+        var results = await MusicLookup.SearchYouTubeMusicAsync(title.Text.Trim(), artist.Text.Trim(), timeout.Token);
+        token.ThrowIfCancellationRequested();
+        matches.Items.AddRange(results);
+        matches.SelectedIndex = results.Length > 0 ? 0 : -1;
+        status.Text = results.Length > 0 ? "Choose the right song and click Use match."
+            : "No YouTube Music matches found. Try a different title or artist.";
     }
 
     private async Task SearchAsync(CancellationToken token)
@@ -239,13 +319,16 @@ internal sealed class MusicTagsWindow : Form
         busy = value;
         bool canEdit = !value && (link is not null || editing is not null);
         search.Enabled = swap.Enabled = save.Enabled = remember.Enabled = matches.Enabled = browse.Enabled = canEdit;
+        searchYouTubeMusic.Enabled = canEdit && videoId is not null;
         history.Enabled = !value && history.Items.Count > 1;
         loadSaved.Enabled = !value && history.SelectedItem is SavedMusicTags;
         foreach (var editor in new[] { title, artist, albumArtist, album, track, year, genre })
             editor.ReadOnly = !canEdit;
-        apply.Enabled = canEdit && matches.SelectedItem is ReleaseMatch;
+        apply.Enabled = canEdit && HasMatch;
         clear.Enabled = canEdit && cover is not null;
     }
+
+    private bool HasMatch => matches.SelectedItem is ReleaseMatch or YouTubeMusicMatch;
 
     private void Fill(MusicTags tags, bool replace = false)
     {
@@ -264,7 +347,7 @@ internal sealed class MusicTagsWindow : Form
         if (replace)
             cover = tags.Cover;
         else if (tags.Cover is not null)
-            cover = tags.Cover with { YouTubeVideoId = link is null ? cover?.YouTubeVideoId : videoId };
+            cover = tags.Cover with { YouTubeVideoId = tags.Cover.YouTubeVideoId ?? (link is null ? cover?.YouTubeVideoId : videoId) };
         ShowCover();
     }
 
@@ -300,6 +383,7 @@ internal sealed class MusicTagsWindow : Form
     private void ShowCover()
     {
         coverLabel.Text = cover?.LocalPath is string path ? $"Cover: {Path.GetFileName(path)}"
+            : cover?.YouTubeMusicArtwork is not null ? "Cover: YouTube Music artwork"
             : cover is { Release: not null } or { ReleaseGroup: not null }
                 ? cover.YouTubeVideoId is null ? "Cover: Cover Art Archive" : "Cover: Cover Art Archive or video thumbnail"
             : cover?.YouTubeVideoId is string id

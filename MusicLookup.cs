@@ -11,10 +11,23 @@ internal sealed record MusicTags(string Title = "", string Artist = "", string A
     internal (string Key, string Value)[] Fields() =>
         [("title", Title), ("artist", Artist), ("album_artist", AlbumArtist), ("album", Album),
             ("track", Track), ("date", Year), ("genre", Genre)];
+
+    internal MusicTags WithFallback(MusicTags fallback) => new(
+        Pick(Title, fallback.Title), Pick(Artist, fallback.Artist), Pick(AlbumArtist, fallback.AlbumArtist),
+        Pick(Album, fallback.Album), Pick(Track, fallback.Track), Pick(Year, fallback.Year), Pick(Genre, fallback.Genre),
+        Cover ?? fallback.Cover);
+
+    private static string Pick(string value, string fallback) => value.Length == 0 ? fallback : value;
 }
 
 internal sealed record CoverChoice(string? LocalPath = null, Guid? Release = null, Guid? ReleaseGroup = null,
-    string? YouTubeVideoId = null);
+    string? YouTubeVideoId = null, string? YouTubeMusicArtwork = null);
+
+internal sealed record YouTubeMusicMatch(string VideoId, MusicTags Tags)
+{
+    public override string ToString() => "YouTube Music · " + string.Join(" · ", new[] { Tags.Artist, Tags.Title, Tags.Album }
+        .Where(value => value.Length > 0));
+}
 
 internal sealed record ReleaseMatch(string RecordingTitle, string RecordingArtist, Guid Recording,
     Guid Release, Guid? ReleaseGroup, string Album, string Year, string Edition)
@@ -40,7 +53,11 @@ internal static class MusicLookup
     internal static MusicTags ReadSource(string json)
     {
         using var document = JsonDocument.Parse(json);
-        var source = document.RootElement;
+        return ReadSource(document.RootElement);
+    }
+
+    private static MusicTags ReadSource(JsonElement source)
+    {
         string track = Read(source, "track");
         string title = Read(source, "title");
         string artist = First(Read(source, "artist"), First(Read(source, "artists"), Read(source, "creator")));
@@ -59,6 +76,50 @@ internal static class MusicLookup
         return new MusicTags(track, artist, First(Read(source, "album_artist"), Read(source, "album_artists")), Read(source, "album"),
             Read(source, "track_number"), First(Year(Read(source, "release_year")), Year(Read(source, "release_date"))),
             First(Read(source, "genre"), Read(source, "genres")));
+    }
+
+    internal static async Task<YouTubeMusicMatch?> YouTubeMusicTrackAsync(string videoId, bool requireCatalogTags,
+        CancellationToken token)
+    {
+        var url = new Uri($"https://music.youtube.com/watch?v={videoId}");
+        string[] lines = await Tools.ReadMusicJsonAsync(url, search: false, token);
+        var result = ReadYouTubeMusicMatch(lines[0], requireCatalogTags);
+        return result?.VideoId == videoId ? result : null;
+    }
+
+    internal static async Task<YouTubeMusicMatch[]> SearchYouTubeMusicAsync(string title, string artist, CancellationToken token)
+    {
+        string query = Uri.EscapeDataString($"{artist} {title}".Trim());
+        var url = new Uri($"https://music.youtube.com/search?q={query}#songs");
+        string[] lines = await Tools.ReadMusicJsonAsync(url, search: true, token);
+        return lines.Select(line => ReadYouTubeMusicMatch(line, requireCatalogTags: false))
+            .OfType<YouTubeMusicMatch>().DistinctBy(match => match.VideoId).ToArray();
+    }
+
+    internal static YouTubeMusicMatch? ReadYouTubeMusicMatch(string json, bool requireCatalogTags)
+    {
+        using var document = JsonDocument.Parse(json);
+        var source = document.RootElement;
+        string id = Read(source, "id");
+        if (!Tools.IsYouTubeVideoId(id))
+            return null;
+        var tags = ReadSource(source);
+        string artists = First(Read(source, "artist"), Read(source, "artists"));
+        if (requireCatalogTags && (Read(source, "track").Length == 0 || artists.Length == 0 || tags.Album.Length == 0))
+            return null;
+        if (tags.Title.Length == 0)
+            return null;
+        var artwork = Items(source, "thumbnails")
+            .Where(image => int.TryParse(Read(image, "width"), out int width) && width >= 100
+                && Read(image, "width") == Read(image, "height"))
+            .OrderByDescending(image => int.TryParse(Read(image, "width"), out int width) ? width : 0)
+            .Select(image => Read(image, "url"))
+            .FirstOrDefault(value => ParseMusicArtwork(value) is not null);
+        return new YouTubeMusicMatch(id, tags with
+        {
+            Artist = First(artists, First(tags.Artist, Read(source, "uploader"))),
+            Cover = new CoverChoice(YouTubeVideoId: id, YouTubeMusicArtwork: artwork)
+        });
     }
 
     internal static async Task<List<ReleaseMatch>> SearchAsync(string title, string artist, CancellationToken token)
@@ -137,12 +198,14 @@ internal static class MusicLookup
             return true;
         }
 
-        var candidates = new List<Uri>(3);
+        var candidates = new List<Uri>(4);
+        if (ParseMusicArtwork(choice.YouTubeMusicArtwork) is Uri musicArtwork)
+            candidates.Add(musicArtwork);
         if (choice.Release is Guid release)
             candidates.Add(new Uri($"https://coverartarchive.org/release/{release:D}/front-500"));
         if (choice.ReleaseGroup is Guid group)
             candidates.Add(new Uri($"https://coverartarchive.org/release-group/{group:D}/front-500"));
-        if (choice.YouTubeVideoId is string video)
+        if (choice.YouTubeVideoId is string video && Tools.IsYouTubeVideoId(video))
             candidates.Add(new Uri($"https://i.ytimg.com/vi/{video}/hqdefault.jpg"));
         foreach (Uri candidate in candidates)
         {
@@ -183,7 +246,14 @@ internal static class MusicLookup
     }
 
     private static bool IsCoverHost(string host) => host is "coverartarchive.org" or "archive.org" or "i.ytimg.com"
-        || host.EndsWith(".archive.org", StringComparison.OrdinalIgnoreCase);
+        || host.EndsWith(".archive.org", StringComparison.OrdinalIgnoreCase) || IsMusicArtworkHost(host);
+
+    private static bool IsMusicArtworkHost(string host) =>
+        host is "lh3.googleusercontent.com" or "yt3.googleusercontent.com" or "yt3.ggpht.com" or "i.ytimg.com";
+
+    private static Uri? ParseMusicArtwork(string? value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out Uri? url) && url.Scheme == "https" && url.IsDefaultPort
+        && url.UserInfo.Length == 0 && IsMusicArtworkHost(url.Host) ? url : null;
 
     private static async Task CopyImageAsync(Stream source, string output, int maximum, CancellationToken token)
     {

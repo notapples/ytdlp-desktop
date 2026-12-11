@@ -132,23 +132,36 @@ internal static class Tools
 
     internal static async Task<MusicTags> ReadMusicSourceAsync(Uri url, CancellationToken token)
     {
+        string[] lines = await ReadMusicJsonAsync(SingleTrackUrl(url), search: false, token);
+        return MusicLookup.ReadSource(lines[0]);
+    }
+
+    internal static async Task<string[]> ReadMusicJsonAsync(Uri url, bool search, CancellationToken token)
+    {
         var start = CreateEngineProcess(DownloadEngine.Video, Path.GetTempPath());
-        foreach (string arg in new[] { "--ignore-config", "--no-cache-dir", "--skip-download", "--no-playlist",
-            "--playlist-items", "1", "--no-colors", "--encoding", "utf-8", "--dump-json" })
+        foreach (string arg in new[] { "--ignore-config", "--no-cache-dir", "--skip-download",
+            "--playlist-items", search ? "1:8" : "1", "--no-colors", "--encoding", "utf-8", "--dump-json" })
             start.ArgumentList.Add(arg);
+        start.ArgumentList.Add(search ? "--flat-playlist" : "--no-playlist");
+        if (url.Host == "music.youtube.com" && !search)
+            AddOption(start, "--extractor-args", "youtube:player_client=default,web_music");
         if (Executable("deno") is string deno)
             AddOption(start, "--js-runtimes", $"deno:{deno}");
         start.ArgumentList.Add("--");
-        start.ArgumentList.Add(SingleTrackUrl(url).AbsoluteUri);
-        string? json = null;
+        start.ArgumentList.Add(url.AbsoluteUri);
+        var lines = new List<string>();
         int code = await RunAsync(start, line =>
         {
             if (line.StartsWith('{') && line.Length <= 2_000_000)
-                json = line;
+                lock (lines)
+                {
+                    if (lines.Count < 8)
+                        lines.Add(line);
+                }
         }, token);
-        if (code != 0 || json is null)
-            throw new IOException("The site did not return track details. Enter a title and artist to look them up.");
-        return MusicLookup.ReadSource(json);
+        if (code != 0 && lines.Count == 0 || !search && lines.Count == 0)
+            throw new IOException("The site did not return track details. Try again or enter them manually.");
+        return lines.ToArray();
     }
 
     internal static Task<int> RunFfmpegAsync(string folder, IEnumerable<string> arguments, Action<string> report,
@@ -172,8 +185,11 @@ internal static class Tools
                 url.AbsolutePath.StartsWith("/shorts/", StringComparison.Ordinal) ? url.AbsolutePath[8..].Trim('/') : null,
             _ => null
         };
-        return id is { Length: 11 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') ? id : null;
+        return IsYouTubeVideoId(id) ? id : null;
     }
+
+    internal static bool IsYouTubeVideoId(string? id) =>
+        id is { Length: 11 } && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 
     private static Uri SingleTrackUrl(Uri url) => YouTubeVideoId(url) is string id
         ? new Uri($"https://www.youtube.com/watch?v={id}") : url;
