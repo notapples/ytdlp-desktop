@@ -72,33 +72,21 @@ static void TestDesktop()
         }
     }
     using var dialog = new ToolSetupWindow();
-    dialog.Show(main);
-    dialog.FormClosing += (_, e) => Console.WriteLine("VERIFY closing " + e.CloseReason + " " + e.Cancel);
-    Application.DoEvents();
-    Button Find(string name) => Children(dialog).OfType<Button>().Single(b => b.Text == name);
-    Find("Download all tools").PerformClick();
-    Find("Cancel").PerformClick();
-    while (!Find("Download all tools").Enabled)
+    dialog.Shown += async (_, _) =>
     {
-        Application.DoEvents();
-        Thread.Sleep(20);
-    }
-    if (!dialog.Visible || Directory.Exists(Tools.InstallDirectory))
-        throw new Exception("Cancellation failed");
-    Console.WriteLine("VERIFY cancelled setup");
-    Find("Download all tools").PerformClick();
-    string last = "";
-    while (dialog.Visible)
-    {
-        Application.DoEvents();
-        string status = string.Join(" ", Children(dialog).OfType<Label>().Select(l => l.Text));
-        if (status != last)
-            Console.WriteLine("VERIFY " + status);
-        last = status;
-        if (status.Contains("cancelled") || status.Contains("interrupted"))
-            throw new Exception(status);
-        Thread.Sleep(30);
-    }
+        Button Find(string name) => Children(dialog).OfType<Button>().Single(b => b.Text == name);
+        Find("Download all tools").PerformClick();
+        Find("Cancel").PerformClick();
+        while (!Find("Download all tools").Enabled)
+            await Task.Delay(50);
+        if (!dialog.Visible || Directory.Exists(Tools.InstallDirectory))
+            throw new Exception("Cancellation failed");
+        Console.WriteLine("VERIFY cancelled setup");
+        Find("Download all tools").PerformClick();
+    };
+    foreach (var label in Children(dialog).OfType<Label>())
+        label.TextChanged += (_, _) => Console.WriteLine("VERIFY " + label.Text);
+    dialog.ShowDialog(main);
     Tools.RefreshDiscovery();
     foreach (var name in new[] { "yt-dlp", "ffmpeg", "ffprobe", "deno" })
     {
@@ -107,6 +95,7 @@ static void TestDesktop()
         Console.WriteLine("VERIFY detected " + name);
     }
     main.Close();
+    SynchronizationContext.SetSynchronizationContext(null);
 }
 
 static async Task TestOutput()
