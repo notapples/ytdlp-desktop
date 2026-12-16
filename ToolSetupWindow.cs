@@ -48,18 +48,30 @@ internal sealed class ToolSetupWindow : Form
             paths.ShowDialog(this);
             Scan();
         };
-        skip.Click += (_, _) => Close();
+        skip.Click += (_, _) =>
+        {
+            if (active is null)
+                Close();
+            else
+                CancelDownload();
+        };
         CancelButton = skip;
+        skip.DialogResult = DialogResult.None;
         download.Click += async (_, _) => await DownloadAsync();
         FormClosing += (_, e) =>
         {
             if (active is null)
                 return;
             e.Cancel = true;
-            active.Cancel();
-            status.Text = "Cancelling…";
+            CancelDownload();
         };
         Scan();
+    }
+
+    private void CancelDownload()
+    {
+        status.Text = "Cancelling…";
+        active?.Cancel();
     }
 
     private bool initialized;

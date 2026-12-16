@@ -8,7 +8,7 @@ if (args.Length == 0 && Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")
 {
     var originalPath = Environment.GetEnvironmentVariable("PATH");
     Environment.SetEnvironmentVariable("PATH", Environment.SystemDirectory);
-    using var deadline = new System.Threading.Timer(_ => Environment.FailFast("Setup timed out"), null, 300000, -1);
+    using var deadline = new System.Threading.Timer(_ => Environment.FailFast("Setup timed out"), null, 125000, -1);
     var thread = new Thread(TestDesktop);
     thread.SetApartmentState(ApartmentState.STA);
     thread.Start();
@@ -73,11 +73,12 @@ static void TestDesktop()
     }
     using var dialog = new ToolSetupWindow();
     dialog.Show(main);
+    dialog.FormClosing += (_, e) => Console.WriteLine("VERIFY closing " + e.CloseReason + " " + e.Cancel);
     Application.DoEvents();
     Button Find(string name) => Children(dialog).OfType<Button>().Single(b => b.Text == name);
     Find("Download all tools").PerformClick();
     Find("Cancel").PerformClick();
-    while (Children(dialog).OfType<Button>().Any(b => b.Text == "Cancel"))
+    while (!Find("Download all tools").Enabled)
     {
         Application.DoEvents();
         Thread.Sleep(20);
@@ -94,6 +95,8 @@ static void TestDesktop()
         if (status != last)
             Console.WriteLine("VERIFY " + status);
         last = status;
+        if (status.Contains("cancelled") || status.Contains("interrupted"))
+            throw new Exception(status);
         Thread.Sleep(30);
     }
     Tools.RefreshDiscovery();
