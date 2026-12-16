@@ -201,7 +201,14 @@ internal sealed class MainWindow : Form
         };
         updates.Click += (_, _) => OpenUpdates();
         outputTimer.Tick += (_, _) => DrainOutput();
-        Disposed += (_, _) => { outputTimer.Dispose(); updateCheck.Cancel(); updateCheck.Dispose(); };
+        Disposed += ReleaseResources;
+        void ReleaseResources(object? sender, EventArgs e)
+        {
+            Disposed -= ReleaseResources;
+            outputTimer.Dispose();
+            updateCheck.Cancel();
+            updateCheck.Dispose();
+        }
         Shown += async (_, _) =>
         {
             if (ToolSetupWindow.ShouldPrompt)
