@@ -2,6 +2,8 @@
 
 An all-in-one Windows downloader that wraps **yt-dlp**, **spotDL**, **gallery-dl**, and **Streamlink** behind buttons — no command line. Paste a link, pick a format, download. FFmpeg, FFprobe, and Deno are detected and managed as supporting tools.
 
+> **Want a Mac or Linux version?** yt-dlp Desktop currently runs only on Windows. [Request macOS support](https://github.com/notapples/ytdlp-desktop/issues/new?title=Request%20macOS%20support&body=I%27d%20use%20yt-dlp%20Desktop%20on%20macOS.%0A%0AmacOS%20version%20%28optional%29%3A%20) or [request Linux support](https://github.com/notapples/ytdlp-desktop/issues/new?title=Request%20Linux%20support&body=I%27d%20use%20yt-dlp%20Desktop%20on%20Linux.%0A%0ADistribution%20and%20version%20%28optional%29%3A%20). If someone has already [requested your platform](https://github.com/notapples/ytdlp-desktop/issues), add a 👍 to their request.
+
 ## What it can do
 
 - Video & audio from yt-dlp sites (MP4/WebM/MKV up to 4K; MP3/M4A/Opus/FLAC/WAV; playlists, captions, thumbnails, metadata)
