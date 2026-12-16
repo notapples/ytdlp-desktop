@@ -14,9 +14,10 @@ An all-in-one Windows downloader that wraps **yt-dlp**, **spotDL**, **gallery-dl
 
 1. Download **YtDlpDesktop-win-x64.zip** from [Releases](../../releases).
 2. Extract the ZIP and double-click **YtDlpDesktop.exe** on 64-bit Windows 10 or 11.
-3. Paste one link per line. **Automatic** uses spotDL for Spotify links and yt-dlp for other links. Choose **Image gallery** to use gallery-dl. Choose format, quality, and save folder below the links.
-4. Click **Download now** to start immediately, or **Add to queue** to prepare several batches before clicking **Start queue**. Open **Settings → Download options** for options for the selected engine.
-5. **Stop queue** stops the active job and leaves the remaining links queued. Select a finished or failed row for **Show files**, **Activity**, or **Retry**.
+3. If prompted, select the missing tools you want and click **Download selected**, choose existing files, or click **Decline** to continue. Reopen **Settings → Set up tools** at any time. Setup verifies GitHub release SHA-256 digests for yt-dlp, Gyan’s FFmpeg essentials build (including FFprobe), and Deno before installing missing executables in `%LOCALAPPDATA%\YtDlpDesktop\tools`.
+4. Paste one link per line. **Automatic** uses spotDL for Spotify links and yt-dlp for other links. Choose **Images · gallery-dl** to use gallery-dl. Choose format, quality, and save folder below the links.
+5. Click **Download now** to start immediately, or **Add to queue** to prepare several batches before clicking **Start queue**. Open **Settings → Download options** for options for the selected engine.
+6. **Stop queue** stops the active job and leaves the remaining links queued. Select a finished or failed row for **Show files**, **Activity**, or **Retry**.
 
 **Settings → Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to a missing executable, or keep it on PATH or beside the app.
 
@@ -35,7 +36,7 @@ Use the app for media you own or have permission to download.
 
 ## Livestreams
 
-Choose **Livestream · Streamlink** under **Source** and paste a direct stream or channel URL. **Find qualities** lists the available streams for one link. Select a quality, then click **Watch in VLC** to play it directly or **Record now** to save it in your download folder. You can also add recording jobs to the queue.
+Choose **Live · Streamlink** under **Source** and paste a direct stream or channel URL. **Find qualities** lists the available streams for one link. Select a quality, then click **Watch in VLC** to play it directly or **Record now** to save it in your download folder. You can also add recording jobs to the queue.
 
 Recording activity shows elapsed time, size, and transfer speed. **Stop queue** ends the live capture and keeps the recorded bytes. Under **Settings → Download options**, you can enable FFmpeg remuxing to MP4. If remuxing fails, the original recording remains available. Finished, stopped, and failed recordings appear in the queue after restarting. Select a recording and click **Show files** or **Activity**. **Retry** starts a new recording and keeps the earlier file.
 

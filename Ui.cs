@@ -5,13 +5,13 @@ namespace YtDlpDesktop;
 
 internal static class Ui
 {
-    internal static readonly Color Base = ColorTranslator.FromHtml("#101418");
-    internal static readonly Color Surface = ColorTranslator.FromHtml("#191F24");
-    internal static readonly Color Field = ColorTranslator.FromHtml("#12181C");
-    internal static readonly Color Line = ColorTranslator.FromHtml("#303B42");
+    internal static readonly Color Base = ColorTranslator.FromHtml("#0D1117");
+    internal static readonly Color Surface = ColorTranslator.FromHtml("#171D26");
+    internal static readonly Color Field = ColorTranslator.FromHtml("#10161E");
+    internal static readonly Color Line = ColorTranslator.FromHtml("#303C4C");
     internal static readonly Color Ink = ColorTranslator.FromHtml("#F1F5F4");
     internal static readonly Color Muted = ColorTranslator.FromHtml("#A8B6BC");
-    internal static readonly Color Mint = ColorTranslator.FromHtml("#77E4BB");
+    internal static readonly Color Mint = ColorTranslator.FromHtml("#6FE6C7");
     internal static readonly Color Error = ColorTranslator.FromHtml("#FFADAB");
     internal static readonly Color Selected = ColorTranslator.FromHtml("#223C36");
 
@@ -94,9 +94,9 @@ internal static class Ui
             e.Graphics.Clear(parentColor.A == 255 ? parentColor : Surface);
             int inset = DeviceDpi * 8 / 96;
             Rounded(e.Graphics, ClientRectangle, DeviceDpi * 7 / 96, Field, Focused || DroppedDown ? Mint : Line);
-            var textBounds = Rectangle.FromLTRB(inset, 0, Width - inset * 4, Height);
+            var textBounds = Rectangle.FromLTRB(inset, 0, Width - inset * 3, Height);
             TextRenderer.DrawText(e.Graphics, Text, Font, textBounds, Enabled ? Ink : Muted,
-                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
             int arrow = Width - inset * 2;
             int center = Height / 2;
             using var pen = new Pen(Enabled ? Muted : Line, Math.Max(1f, DeviceDpi / 96f));
@@ -105,7 +105,14 @@ internal static class Ui
         }
 
         protected override void OnSelectedIndexChanged(EventArgs e) { base.OnSelectedIndexChanged(e); Invalidate(); }
-        protected override void OnDropDown(EventArgs e) { base.OnDropDown(e); Invalidate(); }
+        protected override void OnDropDown(EventArgs e)
+        {
+            int widest = Items.Cast<object>().Select(item => TextRenderer.MeasureText(GetItemText(item), Font).Width)
+                .DefaultIfEmpty().Max();
+            DropDownWidth = Math.Max(Width, widest + LogicalToDeviceUnits(32));
+            base.OnDropDown(e);
+            Invalidate();
+        }
         protected override void OnDropDownClosed(EventArgs e) { base.OnDropDownClosed(e); Invalidate(); }
         protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
         protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }

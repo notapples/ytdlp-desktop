@@ -16,7 +16,7 @@ internal sealed class MainWindow : Form
 
     private static readonly Choice[] VideoFormats =
     [
-        new("Best available video"), new("MP4 video", "mp4"), new("WebM video", "webm"), new("MKV video", "mkv"),
+        new("Best video"), new("MP4 video", "mp4"), new("WebM video", "webm"), new("MKV video", "mkv"),
         new("MP3 audio", "mp3", true), new("M4A audio", "m4a", true), new("Opus audio", "opus", true),
         new("FLAC audio", "flac", true), new("WAV audio", "wav", true)
     ];
@@ -48,7 +48,7 @@ internal sealed class MainWindow : Form
     private CancellationTokenSource? streamLookup;
     private readonly RecordingHistory recordingHistory = new(Path.Combine(Tools.DataDirectory, "recordings.json"));
     private readonly Label formatLabel = Ui.Label("Format");
-    private readonly Label qualityLabel = Ui.Label("Video resolution");
+    private readonly Label qualityLabel = Ui.Label("Resolution");
     private readonly TextBox folder = Ui.Input("Save folder");
     private readonly CheckBox reviewTags = new() { Text = "Review music tags before downloading", AutoSize = true };
     private readonly Label status = Ui.Label("", muted: true);
@@ -98,7 +98,7 @@ internal sealed class MainWindow : Form
         folder.Text = settings.Folder;
         folder.ReadOnly = true;
         folder.Dock = DockStyle.Fill;
-        Ui.Fill(mode, ["Automatic", "Video or audio · yt-dlp", "Spotify music · spotDL", "Image gallery · gallery-dl", "Livestream · Streamlink"],
+        Ui.Fill(mode, ["Automatic", "Video / audio · yt-dlp", "Spotify music · spotDL", "Images · gallery-dl", "Live · Streamlink"],
             settings.Mode ?? (settings.Engine == 0 ? 0 : settings.Engine + 1));
         Ui.Fill(streamQuality, StreamQualities(["best", "worst"]), 0);
         jobs.AddRange(recordingHistory.Load());
@@ -204,10 +204,22 @@ internal sealed class MainWindow : Form
         Disposed += (_, _) => { outputTimer.Dispose(); updateCheck.Cancel(); updateCheck.Dispose(); };
         Shown += async (_, _) =>
         {
+            if (ToolSetupWindow.ShouldPrompt)
+                ShowToolSetup();
             links.Focus();
             if (settings.CheckUpdatesOnStartup)
                 await CheckUpdatesOnStartupAsync(updateCheck.Token);
         };
+        UpdateInput();
+        RefreshQueue();
+    }
+
+    private void ShowToolSetup()
+    {
+        using var dialog = new ToolSetupWindow();
+        dialog.ShowDialog(this);
+        Tools.RefreshDiscovery();
+        SaveSettings();
         UpdateInput();
         RefreshQueue();
     }
@@ -238,6 +250,7 @@ internal sealed class MainWindow : Form
             if (dialog.ShowDialog(this) == DialogResult.OK)
                 settings = dialog.Settings;
         });
+        menu.Items.Add("Set up tools", null, (_, _) => ShowToolSetup());
         menu.Items.Add("Tool paths", null, (_, _) =>
         {
             using var dialog = new ToolPathsWindow();
@@ -294,12 +307,16 @@ internal sealed class MainWindow : Form
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 40));
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
-        var heading = Ui.Label("New download");
-        heading.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
+        var heading = Ui.Label("Links");
+        heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
         heading.Margin = Padding.Empty;
-        card.Controls.Add(heading, 0, 0);
+        var linkHeader = new TableLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, ColumnCount = 2 };
+        linkHeader.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        linkHeader.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        linkHeader.Controls.Add(heading, 0, 0);
+        card.Controls.Add(linkHeader, 0, 0);
         links.Dock = DockStyle.Fill;
-        links.PlaceholderText = "Paste one link per line, or drop links here";
+        links.PlaceholderText = "Paste or drop links here, one per line";
         links.AllowDrop = true;
         links.DragEnter += (_, e) => e.Effect = e.Data?.GetDataPresent(DataFormats.UnicodeText) == true
             ? DragDropEffects.Copy : DragDropEffects.None;
@@ -309,7 +326,7 @@ internal sealed class MainWindow : Form
                 Paste(text);
         };
         card.Controls.Add(Ui.LinkField(links), 0, 1);
-        var paste = Ui.Button("Paste");
+        var paste = Ui.Button("Paste links");
         paste.Click += (_, _) =>
         {
             try { if (Clipboard.ContainsText()) Paste(Clipboard.GetText()); }
@@ -321,14 +338,23 @@ internal sealed class MainWindow : Form
         options.Controls.AddRange([OptionField(Ui.Label("Source"), mode, width: 232), OptionField(formatLabel, format),
             OptionField(qualityLabel, quality), reviewTags, liveQualityField, findStreams, watch]);
         reviewTags.Margin = new Padding(10, 24, 0, 0);
-        reviewTags.Text = "Review music tags";
+        reviewTags.Text = "Review tags";
+        options.SizeChanged += (_, _) =>
+        {
+            int extra = Math.Max(0, options.ClientSize.Width - options.LogicalToDeviceUnits(740));
+            mode.Parent!.Width = options.LogicalToDeviceUnits(216) + extra / 3;
+            format.Parent!.Width = options.LogicalToDeviceUnits(160) + extra / 3;
+            quality.Parent!.Width = options.LogicalToDeviceUnits(170) + extra / 3;
+        };
         card.Controls.Add(options, 0, 2);
         card.Controls.Add(FolderRow(), 0, 3);
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.Controls.Add(Ui.Label("Ctrl + Enter to start", muted: true), 0, 0);
-        var actions = Ui.Row(paste, add, download);
+        paste.Margin = Padding.Empty;
+        linkHeader.Controls.Add(paste, 1, 0);
+        var actions = Ui.Row(add, download);
         actions.Anchor = AnchorStyles.Right;
         footer.Controls.Add(actions, 1, 0);
         card.Controls.Add(footer, 0, 4);
@@ -343,6 +369,7 @@ internal sealed class MainWindow : Form
         field.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         field.RowStyles.Add(new RowStyle(SizeType.Absolute, 21));
         field.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        selector.Margin = Padding.Empty;
         selector.Dock = DockStyle.Fill;
         field.Controls.Add(label, 0, 0);
         field.Controls.Add(selector, 0, 1);
@@ -380,7 +407,7 @@ internal sealed class MainWindow : Form
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         card.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         card.RowStyles.Add(new RowStyle(SizeType.Absolute, 43));
-        var heading = Ui.Label("Download queue");
+        var heading = Ui.Label("Queue");
         heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
         heading.Margin = Padding.Empty;
         var head = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, Margin = Padding.Empty };
@@ -513,7 +540,7 @@ internal sealed class MainWindow : Form
         if (operation is null)
             Say(Tools.IsReady(currentEngine)
                 ? (mode.SelectedIndex == 0 ? "Automatic uses spotDL for Spotify links and yt-dlp for other links." : $"Ready to use {Tools.Label(currentEngine)}.")
-                : $"Can't find {Tools.Label(currentEngine)}. Open Tool paths to locate its executable.", !Tools.IsReady(currentEngine));
+                : $"Can't find {Tools.Label(currentEngine)}. Open Settings → Set up tools or Tool paths.", !Tools.IsReady(currentEngine));
         RefreshButtons();
     }
 
@@ -543,7 +570,7 @@ internal sealed class MainWindow : Form
     private void SetQualityControls(int selected)
     {
         Choice? currentFormat = SelectedFormat;
-        qualityLabel.Text = currentFormat?.Audio == true ? "Audio bitrate" : "Video resolution";
+        qualityLabel.Text = currentFormat?.Audio == true ? "Audio bitrate" : "Resolution";
         Ui.Fill(quality, currentFormat?.Audio == true ? AudioQualities : VideoQualities, selected);
         SyncSettingsRows();
     }
