@@ -115,7 +115,7 @@ internal sealed class ToolSetupWindow : Form
         catch (Exception error)
         {
             status.Text = "Setup interrupted. Retry or choose existing files.";
-            MessageBox.Show(this, error.Message, Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            throw new Exception("Installation failed", error);
         }
         finally
         {
