@@ -9,7 +9,7 @@ internal static class Tools
 {
     internal static readonly string DataDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "YtDlpDesktop");
-    private static readonly string LegacyDirectory = Path.Combine(DataDirectory, "tools");
+    internal static readonly string InstallDirectory = Path.Combine(DataDirectory, "tools");
     private static readonly Dictionary<string, string> Linked = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, string?> Detected = new(StringComparer.OrdinalIgnoreCase);
     internal static readonly EngineChoice[] Engines =
@@ -49,7 +49,7 @@ internal static class Tools
             return path;
         string filename = name.ToLowerInvariant() + ".exe";
         string[] search = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? [];
-        IEnumerable<string> candidates = new[] { AppContext.BaseDirectory }.Concat(search).Append(LegacyDirectory);
+        IEnumerable<string> candidates = new[] { AppContext.BaseDirectory }.Concat(search).Append(InstallDirectory);
         if (name.Equals("Streamlink", StringComparison.OrdinalIgnoreCase))
         {
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);

@@ -124,7 +124,7 @@ internal static class AppUpdate
             throw new IOException("The version inside the update ZIP does not match the GitHub release.");
     }
 
-    private static async Task CopyBoundedAsync(Stream source, Stream output, long length, CancellationToken token)
+    internal static async Task CopyBoundedAsync(Stream source, Stream output, long length, CancellationToken token)
     {
         var buffer = new byte[64 * 1024];
         long copied = 0;
@@ -133,11 +133,11 @@ internal static class AppUpdate
         {
             copied += count;
             if (copied > length)
-                throw new IOException("The update contains more data than expected.");
+                throw new IOException("The download contains more data than expected.");
             await output.WriteAsync(buffer.AsMemory(0, count), token);
         }
         if (copied != length)
-            throw new IOException("The update download ended early.");
+            throw new IOException("The download ended early.");
     }
 
     internal static void Apply(string[] args)
