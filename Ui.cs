@@ -36,6 +36,61 @@ internal static class Ui
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
 
+    internal sealed class SettingsRenderer : ToolStripProfessionalRenderer
+    {
+        internal SettingsRenderer() => RoundedEdges = false;
+
+        protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
+        {
+            using var brush = new SolidBrush(e.Item.Selected ? Selected : Surface);
+            e.Graphics.FillRectangle(brush, new Rectangle(Point.Empty, e.Item.Size));
+        }
+
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Selected ? Mint : Ink;
+            base.OnRenderItemText(e);
+        }
+
+        protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
+        {
+            using var pen = new Pen(Line);
+            e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+        }
+    }
+
+    // Keep native checkbox semantics and keyboard handling, including when disabled.
+    internal sealed class OptionCheck : CheckBox
+    {
+        public override Size GetPreferredSize(Size proposedSize)
+        {
+            Size text = TextRenderer.MeasureText(Text, Font);
+            return new Size(text.Width + Font.Height * 2, Font.Height + 8);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            int side = Font.Height;
+            var box = new Rectangle(1, (Height - side) / 2, side, side);
+            Rounded(e.Graphics, box, side / 4, Checked ? Mint : Field,
+                Checked || Focused ? Mint : Muted);
+            if (Checked)
+            {
+                using var pen = new Pen(Base, Math.Max(2, side / 8));
+                e.Graphics.DrawLines(pen, new Point[] {
+                    new(box.Left + side / 5, box.Top + side / 2),
+                    new(box.Left + side * 2 / 5, box.Top + side * 7 / 10),
+                    new(box.Left + side * 4 / 5, box.Top + side / 4) });
+            }
+            int start = side + side / 2;
+            var bounds = new Rectangle(start, 0, Math.Max(0, Width - start), Height);
+            TextRenderer.DrawText(e.Graphics, Text, Font, bounds, Enabled ? Ink : Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+            if (Focused && ShowFocusCues)
+                ControlPaint.DrawFocusRectangle(e.Graphics, bounds, Ink, BackColor);
+        }
+    }
+
     internal static Label Label(string text, bool muted = false) =>
         new() { Text = text, AutoSize = true, ForeColor = muted ? Muted : Ink, Anchor = AnchorStyles.Left,
             BackColor = Color.Transparent, UseMnemonic = false };

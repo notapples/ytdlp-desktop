@@ -250,7 +250,11 @@ internal sealed class MainWindow : Form
         var brand = Ui.Row(mark, heading);
         brand.Anchor = AnchorStyles.Left;
         bar.Controls.Add(brand, 0, 0);
-        var menu = new ContextMenuStrip { BackColor = Ui.Surface, ForeColor = Ui.Ink, Font = Font };
+        var menu = new ContextMenuStrip
+        {
+            BackColor = Ui.Surface, ForeColor = Ui.Ink, Font = Font,
+            ShowImageMargin = false, ShowCheckMargin = false, Renderer = new Ui.SettingsRenderer()
+        };
         menu.Items.Add("Download options", null, (_, _) =>
         {
             using var dialog = new OptionsWindow(currentEngine, settings, SupportsCover(SelectedFormat?.Value));
@@ -266,11 +270,13 @@ internal sealed class MainWindow : Form
             SaveSettings();
             UpdateInput();
         });
-        menu.Items.Add("Advanced engine arguments", null, (_, _) =>
+        menu.Items.Add("Run a tool directly (advanced)", null, (_, _) =>
         {
             using var dialog = new EngineWindow(currentEngine, folder.Text);
             dialog.ShowDialog(this);
         });
+        foreach (ToolStripItem item in menu.Items)
+            item.Padding = new Padding(10, 7, 10, 7);
         settingsMenu.Click += (_, _) => menu.Show(settingsMenu, new Point(0, settingsMenu.Height));
         Disposed += (_, _) => menu.Dispose();
         var actions = Ui.Row(savedTags, settingsMenu, updates);

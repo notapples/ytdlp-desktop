@@ -33,7 +33,7 @@ internal sealed class ToolSetupWindow : Form
         panel.Controls.Add(Ui.Label("Select what to download from GitHub. You can return in Settings → Set up tools."));
         foreach (var package in ToolInstaller.Packages)
         {
-            var check = new CheckBox { AutoSize = true, Margin = new Padding(4, 14, 4, 0) };
+            var check = new Ui.OptionCheck { ForeColor = Ui.Ink, AutoSize = true, Margin = new Padding(4, 14, 4, 0) };
             choices.Add(package, check);
             check.CheckedChanged += (_, _) => RefreshButtons();
             panel.Controls.Add(check);

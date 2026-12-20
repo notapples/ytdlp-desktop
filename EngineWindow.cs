@@ -10,8 +10,8 @@ internal sealed class EngineWindow : Form
     private readonly TextBox output = Ui.Input("Engine output", multiline: true);
     private readonly Label status = Ui.Label("");
     private readonly Button run = Ui.Button("Run", primary: true);
-    private readonly Button help = Ui.Button("Engine help");
-    private readonly Button check = Ui.Button("Check companion tools");
+    private readonly Button help = Ui.Button("Show tool options");
+    private readonly Button check = Ui.Button("Check installed tools");
     private readonly Button stop = Ui.Button("Stop");
     private readonly string folder;
     private readonly Queue<string> pending = new();
@@ -30,23 +30,28 @@ internal sealed class EngineWindow : Form
         output.WordWrap = false;
         output.ScrollBars = ScrollBars.Both;
         output.Font = new Font("Consolas", 10);
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 8 };
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 9 };
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var intro = Ui.Label("For normal downloads, use Download options. Here you can run a tool once.\n" +
+            "Try --version to see its version. Only run options you trust. They can change files.", muted: true);
+        intro.Margin = new Padding(3, 0, 3, 10);
+        table.Controls.Add(intro, 0, 0);
         foreach (int height in new[] { 25, 36, 26, 90, 26, 56, 50 })
             table.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         table.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        table.Controls.Add(Ui.Label("Engine"), 0, 0);
-        table.Controls.Add(engines, 0, 1);
-        table.Controls.Add(Ui.Label("Arguments · one argument per line, without surrounding quotes"), 0, 2);
-        table.Controls.Add(arguments, 0, 3);
-        table.Controls.Add(Ui.Label("Standard input (optional)"), 0, 4);
-        table.Controls.Add(stdin, 0, 5);
-        table.Controls.Add(Ui.Row(run, stop, help, check), 0, 6);
+        table.Controls.Add(Ui.Label("Choose a tool"), 0, 1);
+        table.Controls.Add(engines, 0, 2);
+        table.Controls.Add(Ui.Label("Enter each option, value or link on its own line, without quotes"), 0, 3);
+        table.Controls.Add(arguments, 0, 4);
+        table.Controls.Add(Ui.Label("Extra text for the tool (leave blank unless it asks for input)"), 0, 5);
+        table.Controls.Add(stdin, 0, 6);
+        table.Controls.Add(Ui.Row(run, stop, help, check), 0, 7);
         var results = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2 };
         results.RowStyles.Add(new RowStyle(SizeType.Absolute, 25));
         results.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         results.Controls.Add(status, 0, 0);
         results.Controls.Add(output, 0, 1);
-        table.Controls.Add(results, 0, 7);
+        table.Controls.Add(results, 0, 8);
         output.Dock = arguments.Dock = stdin.Dock = DockStyle.Fill;
         engines.Dock = DockStyle.Top;
         Controls.Add(table);
@@ -58,7 +63,7 @@ internal sealed class EngineWindow : Form
             var args = arguments.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
             if (args.Length == 0)
             {
-                status.Text = "Enter some arguments or open Engine help.";
+                status.Text = "Enter an option or click Show tool options.";
                 return;
             }
             await RunAsync(token => Execute(args, stdin.Text, token));
@@ -75,9 +80,9 @@ internal sealed class EngineWindow : Form
 
     private void TitleInit()
     {
-        Text = "Advanced engine options";
-        ClientSize = new Size(720, 554);
-        MinimumSize = new Size(600, 500);
+        Text = "Run a tool directly (advanced)";
+        ClientSize = new Size(760, 610);
+        MinimumSize = new Size(660, 540);
         StartPosition = FormStartPosition.CenterParent;
         MinimizeBox = false;
         ShowInTaskbar = false;
