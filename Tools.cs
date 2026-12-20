@@ -241,14 +241,14 @@ internal static class Tools
         return start;
     }
 
-    private static void AddVideoArguments(ProcessStartInfo start, DownloadOptions options)
+    internal static void AddVideoArguments(ProcessStartInfo start, DownloadOptions options)
     {
         string[] arguments =
         [
             "--ignore-config", "--no-cache-dir", "--no-colors", "--encoding", "utf-8",
             "--newline", "--progress", "--no-quiet", "--progress-delta", "0.4",
             "--windows-filenames", "--trim-filenames", "160", "--paths", options.Folder,
-            "--output", "%(title)s [%(id)s].%(ext)s",
+            "--output", $"%(title)s [%(id)s{options.Segments?.Suffix}].%(ext)s",
             "--progress-template", "download:DESKTOP_PROGRESS|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
             "--print", "before_dl:DESKTOP_TITLE|%(title)j",
             "--print", "after_move:DESKTOP_FILE|%(filepath)j",
@@ -256,6 +256,17 @@ internal static class Tools
         ];
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
+
+        if (options.Segments is { } segments)
+        {
+            if (segments.Mode == SegmentMode.Chapters)
+            {
+                AddOption(start, "--sponsorblock-mark", segments.Codes);
+                start.ArgumentList.Add("--embed-chapters");
+            }
+            else if (segments.Mode == SegmentMode.Remove)
+                AddOption(start, "--sponsorblock-remove", segments.Codes);
+        }
 
         if (options.Tags is not null)
         {

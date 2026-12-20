@@ -62,6 +62,22 @@ internal sealed class OptionsWindow : Form
                     cover.Text = "Cover art unavailable for this format";
                 metadata.Checked = settings.Metadata;
                 content.Controls.AddRange([playlist, Field(playlistItems), captions, Field(languages), thumbnail, cover, metadata]);
+                var sponsor = Ui.Button("SponsorBlock…");
+                var summary = Ui.Label("", muted: true);
+                void RefreshSummary()
+                {
+                    summary.Text = $"Video · {Settings.VideoSegments?.Label ?? "Off"}   /   Audio · {Settings.AudioSegments?.Label ?? "Off"}";
+                }
+                RefreshSummary();
+                sponsor.Click += (_, _) =>
+                {
+                    using var dialog = new SponsorBlockWindow(Settings);
+                    if (dialog.ShowDialog(this) != DialogResult.OK)
+                        return;
+                    Settings = dialog.Settings;
+                    RefreshSummary();
+                };
+                content.Controls.Add(Ui.Row(sponsor, summary));
                 break;
             case DownloadEngine.Music:
                 Ui.Fill(provider, Providers, settings.Provider);
