@@ -221,9 +221,9 @@ internal sealed class MainWindow : Form
         RefreshQueue();
     }
 
-    private void ShowToolSetup()
+    private void ShowToolSetup(ToolInstaller.Package? requested = null)
     {
-        using var dialog = new ToolSetupWindow();
+        using var dialog = new ToolSetupWindow(requested);
         dialog.ShowDialog(this);
         Tools.RefreshDiscovery();
         SaveSettings();
@@ -476,9 +476,10 @@ internal sealed class MainWindow : Form
             e.Value = e.ColumnIndex switch { 0 => job.Title, 1 => Tools.Label(job.Options.Engine), _ => JobStatus(job) };
         };
         queue.CellPainting += PaintQueueStatus;
+        AttachMediaInspection();
         queue.CellToolTipTextNeeded += (_, e) =>
         {
-            if ((uint)e.RowIndex < (uint)jobs.Count)
+            if ((uint)e.RowIndex < (uint)jobs.Count && !Inspectable(jobs[e.RowIndex]))
                 e.ToolTipText = e.ColumnIndex == 0 ? jobs[e.RowIndex].Options.Summary : jobs[e.RowIndex].Detail;
         };
         queue.SelectionChanged += (_, _) => RefreshButtons();
@@ -507,6 +508,108 @@ internal sealed class MainWindow : Form
         card.Paint += (_, e) => Ui.Rounded(e.Graphics, card.ClientRectangle, card.DeviceDpi * 16 / 96, Ui.Surface, Ui.Line);
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         return card;
+    }
+
+    private static bool Inspectable(DownloadJob job) =>
+        job.FilePath is not null && job.State is JobState.Complete or JobState.Stopped;
+
+    private void AttachMediaInspection()
+    {
+        var cache = new MediaInspection();
+        var tip = new ToolTip { ShowAlways = true };
+        var delay = new System.Windows.Forms.Timer { Interval = 450 };
+        var menu = new ContextMenuStrip { ShowImageMargin = false, Renderer = new Ui.SettingsRenderer(),
+            ForeColor = Ui.Ink, BackColor = Ui.Surface, Font = Font };
+        var details = menu.Items.Add("View full media information");
+        int revision = 0;
+        DownloadJob? hovered = null;
+        void Reset()
+        {
+            revision++;
+            hovered = null;
+            delay.Stop();
+            tip.Hide(queue);
+        }
+        queue.CellMouseEnter += (_, e) =>
+        {
+            Reset();
+            if ((uint)e.RowIndex < (uint)jobs.Count && Inspectable(jobs[e.RowIndex]))
+            {
+                hovered = jobs[e.RowIndex];
+                delay.Start();
+            }
+        };
+        queue.CellMouseLeave += (_, _) => Reset();
+        queue.MouseLeave += (_, _) => Reset();
+        queue.Scroll += (_, _) => Reset();
+        delay.Tick += async (_, _) =>
+        {
+            delay.Stop();
+            int version = revision;
+            if (hovered is not DownloadJob job || job.FilePath is not string file) return;
+            string label;
+            try
+            {
+                if (!File.Exists(file)) label = "File moved or deleted.";
+                else if (Tools.Executable("mediainfo") is string tool)
+                    label = Path.GetFileName(file) + Environment.NewLine + (await cache.ReadAsync(file, tool)).Summary;
+                else label = job.Detail + "\nRight-click to set up MediaInfo.";
+            }
+            catch (Exception) { label = "Media information unavailable. Right-click for details."; }
+            if (version != revision || queue.IsDisposed || menu.Visible || !queue.Visible) return;
+            Point mouse = queue.PointToClient(Cursor.Position);
+            int row = queue.HitTest(mouse.X, mouse.Y).RowIndex;
+            if ((uint)row < (uint)jobs.Count && jobs[row] == job && job.FilePath == file && Inspectable(job))
+                tip.Show(label, queue, mouse.X + 12, mouse.Y + 18, 12000);
+        };
+        queue.CellMouseDown += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Right && (uint)e.RowIndex < (uint)jobs.Count)
+                queue.CurrentCell = queue.Rows[e.RowIndex].Cells[0];
+        };
+        queue.ContextMenuStrip = menu;
+        menu.Opening += (_, e) =>
+        {
+            Reset();
+            e.Cancel = Selected is not DownloadJob job || !Inspectable(job);
+            details.Text = Tools.Executable("mediainfo") is null ? "Set up MediaInfo…" : "View full media information";
+        };
+        details.Click += async (_, _) =>
+        {
+            if (Selected?.FilePath is not string file) return;
+            if (Tools.Executable("mediainfo") is null) ShowToolSetup(ToolInstaller.Media);
+            if (Tools.Executable("mediainfo") is not string tool) return;
+            try
+            {
+                var report = await cache.ReadAsync(file, tool);
+                if (IsDisposed || Disposing) return;
+                using var viewer = new Form { Text = "MediaInfo · " + Path.GetFileName(file),
+                    ClientSize = new Size(690, 510), StartPosition = FormStartPosition.CenterParent };
+                Ui.Style(viewer);
+                var box = Ui.Input("Media information", multiline: true);
+                box.ReadOnly = true;
+                box.Dock = DockStyle.Fill;
+                box.WordWrap = false;
+                box.ScrollBars = ScrollBars.Both;
+                box.Text = report.Details;
+                box.Select(0, 0);
+                viewer.Controls.Add(box);
+                viewer.ShowDialog(this);
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed && !Disposing)
+                    MessageBox.Show(this, ex.Message, "MediaInfo", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+        };
+        queue.Disposed += (_, _) =>
+        {
+            revision++;
+            delay.Dispose();
+            tip.Dispose();
+            menu.Dispose();
+            cache.Dispose();
+        };
     }
 
     private void PaintQueueStatus(object? sender, DataGridViewCellPaintingEventArgs e)
@@ -638,6 +741,7 @@ internal sealed class MainWindow : Form
         Choice selected = qualities[Math.Clamp(profile.Quality, 0, qualities.Length - 1)];
         return new DownloadOptions(engine, folder.Text, choice.Label)
         {
+            AriaConnections = engine == DownloadEngine.Video ? settings.AriaConnections : 0,
             Container = choice.Value, Audio = choice.Audio, Height = choice.Audio ? null : selected.Value,
             AudioQuality = choice.Audio && choice.Value is not ("flac" or "wav") ? selected.Value : null,
             Playlist = settings.Playlist, PlaylistItems = settings.Playlist ? settings.PlaylistItems : null,

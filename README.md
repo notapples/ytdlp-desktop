@@ -36,6 +36,13 @@ Use the app for media you own or have permission to download.
 | **gallery-dl** | Supported image gallery links with optional file ranges and separate JSON metadata. |
 | **Streamlink** | Discover qualities, watch in VLC, or record a supported livestream. |
 
+## Optional media tools
+
+In **Settings → Set up tools**, select **MediaInfo CLI** or **aria2**. Both start unchecked. Setup verifies pinned SHA-256 hashes for the Windows x64 archives from MediaArea and aria2. You can also point **Tool paths** at the CLI executables.
+
+- Hover over a completed queue item with a known local file to see the format, duration, size and available video and audio properties. Right-click it to open the full MediaInfo report. Scans run locally on demand. The app shares in-progress reads and caches up to 64 reports in memory until the file size, modification time or tool path changes, or the app closes. A playlist row shows the last reported file. Jobs that only report a folder have no file preview.
+- With yt-dlp selected, choose **Settings → Download options → Download acceleration**. Try four connections for a slow direct download, then click **Apply** and **Save options**. The setting applies to new jobs. It defaults to Off. Direct HTTP and HTTPS downloads can use aria2. HLS, DASH and other engines keep their usual downloaders. If aria2 is missing, yt-dlp uses its normal downloader. If a site rejects parallel requests, switch acceleration off and queue the link again.
+
 ## SponsorBlock for YouTube
 
 With yt-dlp selected, open **Settings → Download options → SponsorBlock**. Choose settings for video and audio-only downloads separately. Both start **Off**. Click **Apply**, then **Save options**. Changes apply to new queue entries.
