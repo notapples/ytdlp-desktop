@@ -62,6 +62,13 @@ internal static class Ui
     // Keep native checkbox semantics and keyboard handling, including when disabled.
     internal sealed class OptionCheck : CheckBox
     {
+        internal OptionCheck()
+        {
+            BackColor = Ui.Base;
+            UseVisualStyleBackColor = false;
+            DoubleBuffered = true;
+        }
+
         public override Size GetPreferredSize(Size proposedSize)
         {
             Size text = TextRenderer.MeasureText(Text, Font);
@@ -70,6 +77,10 @@ internal static class Ui
 
         protected override void OnPaint(PaintEventArgs e)
         {
+            // ButtonBase may skip background painting. The shared buffer can still
+            // contain pixels from a different control, including behind the label.
+            using var background = new SolidBrush(BackColor);
+            e.Graphics.FillRectangle(background, ClientRectangle);
             int side = Font.Height;
             var box = new Rectangle(1, (Height - side) / 2, side, side);
             Rounded(e.Graphics, box, side / 4, Checked ? Mint : Field,

@@ -15,6 +15,9 @@ if (args.Contains("--play-and-exit") && Environment.GetEnvironmentVariable("YTDL
     return;
 }
 
+if (!args.Contains("--streamlink"))
+    OptionsSmoke.Verify();
+
 const string source = """
     {"title":"Example Artist - Example Song (Official Audio)","release_date":"20250401"}
     """;
