@@ -259,7 +259,10 @@ internal sealed class MainWindow : Form
         {
             using var dialog = new OptionsWindow(currentEngine, settings, SupportsCover(SelectedFormat?.Value));
             if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
                 settings = dialog.Settings;
+                SaveSettings();
+            }
         });
         menu.Items.Add("Set up tools", null, (_, _) => ShowToolSetup());
         menu.Items.Add("Tool paths", null, (_, _) =>
@@ -724,6 +727,17 @@ internal sealed class MainWindow : Form
                 continue;
             }
             var options = Options(mode.SelectedIndex == 0 ? Route(url!) : currentEngine);
+            var segments = SegmentProfile.ForJob(settings, url!, options);
+            if (segments is not null)
+            {
+                if (Tools.Executable("ffmpeg") is null || Tools.Executable("ffprobe") is null)
+                {
+                    blocked = "SponsorBlock requires FFmpeg and FFprobe. Open Settings → Set up tools or turn SponsorBlock off.";
+                    remaining.AddRange(entries.Skip(index));
+                    break;
+                }
+                options = options with { Segments = segments };
+            }
             if (!existing.Add((url!, options)))
             {
                 duplicate++;
@@ -811,7 +825,7 @@ internal sealed class MainWindow : Form
                     {
                         Directory.CreateDirectory(job.Options.Folder);
                         string? videoId = job.Options.Tags is null ? null : Tools.YouTubeVideoId(job.Uri);
-                        string? existingAudio = videoId is null ? null
+                        string? existingAudio = videoId is null || job.Options.Segments is not null ? null
                             : MusicTagWriter.FindAudio(null, job.Options.Folder, job.Options.Container, videoId);
                         int code = existingAudio is null
                             ? await Tools.DownloadMediaAsync(job.Uri, job.Options, output.Add, cancellation.Token) : 0;
@@ -822,6 +836,8 @@ internal sealed class MainWindow : Form
                             if (job.Options.Tags is MusicTags tags)
                             {
                                 string? mediaId = job.MediaId ?? videoId;
+                                if (mediaId is not null && job.Options.Segments is { } variant)
+                                    mediaId += variant.Suffix;
                                 string? audio = existingAudio ?? MusicTagWriter.FindAudio(job.FilePath, job.Options.Folder,
                                     job.Options.Container, mediaId);
                                 if (audio is null)

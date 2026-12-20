@@ -36,6 +36,16 @@ Use the app for media you own or have permission to download.
 | **gallery-dl** | Supported image gallery links with optional file ranges and separate JSON metadata. |
 | **Streamlink** | Discover qualities, watch in VLC, or record a supported livestream. |
 
+## SponsorBlock for YouTube
+
+With yt-dlp selected, open **Settings → Download options → SponsorBlock**. Choose settings for video and audio-only downloads separately. Both start **Off**. Click **Apply**, then **Save options**. Changes apply to new queue entries.
+
+- **Mark chapters** keeps the whole download. Try MP4 or MKV in a player that shows chapters. Some audio formats and players ignore chapters.
+- **Remove segments** cuts the selected categories from the downloaded copy. For songs, try just **Non-music sections**. Community timestamps can be incomplete or inaccurate. Try marking chapters first if you want to check them.
+- Enabled modes need FFmpeg and FFprobe. An enabled YouTube download uses yt-dlp’s built-in [SponsorBlock](https://sponsor.ajay.app/) lookup. No account or API key is required. The service sees the connection IP, a short hash prefix of the video ID and the requested categories. If nothing matches, the file stays full length.
+
+Processed downloads use a separate filename suffix for each mode and category selection to avoid changing the original. Reviewed audio still uses your tag-based filename. These settings do not apply to spotDL, gallery-dl, Streamlink, direct commands or other sites.
+
 ## Livestreams
 
 Choose **Live · Streamlink** under **Source** and paste a direct stream or channel URL. **Find qualities** lists the available streams for one link. Select a quality, then click **Watch in VLC** to play it directly or **Record now** to save it in your download folder. You can also add recording jobs to the queue.

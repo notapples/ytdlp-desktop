@@ -10,6 +10,7 @@ internal sealed class OptionsSmoke : Control
             try
             {
                 using var probe = new OptionsSmoke();
+                SponsorBlockSmoke.Verify();
                 foreach (bool supportsCover in new[] { false, true })
                     probe.CheckDialog(supportsCover);
             }
