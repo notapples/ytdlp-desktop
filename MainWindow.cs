@@ -221,9 +221,9 @@ internal sealed class MainWindow : Form
         RefreshQueue();
     }
 
-    private void ShowToolSetup()
+    private void ShowToolSetup(ToolInstaller.Package? requested = null)
     {
-        using var dialog = new ToolSetupWindow();
+        using var dialog = new ToolSetupWindow(requested);
         dialog.ShowDialog(this);
         Tools.RefreshDiscovery();
         SaveSettings();
@@ -577,7 +577,7 @@ internal sealed class MainWindow : Form
         details.Click += async (_, _) =>
         {
             if (Selected?.FilePath is not string file) return;
-            if (Tools.Executable("mediainfo") is null) ShowToolSetup();
+            if (Tools.Executable("mediainfo") is null) ShowToolSetup(ToolInstaller.Media);
             if (Tools.Executable("mediainfo") is not string tool) return;
             try
             {

@@ -67,5 +67,52 @@ internal static class OptionalToolsSmoke
         using var process = Process.Start(version)!;
         await process.WaitForExitAsync(timeout.Token);
         if (process.ExitCode != 0) throw new InvalidOperationException("aria2 failed to start.");
+        await VerifyTransferAsync(file, timeout.Token);
     }
+
+    private static async Task VerifyTransferAsync(string file, CancellationToken token)
+    {
+        await ToolInstaller.InstallAsync(ToolInstaller.Packages.Single(p => p.Label == "yt-dlp"), token);
+        using var socket = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+        socket.Start();
+        int port = ((System.Net.IPEndPoint)socket.LocalEndpoint).Port;
+        socket.Stop();
+        string local = $"http://127.0.0.1:{port}/";
+        using var server = new System.Net.HttpListener();
+        server.Prefixes.Add(local);
+        server.Start();
+        var bytes = File.ReadAllBytes(file);
+        async Task Serve()
+        {
+            while (server.IsListening)
+            {
+                System.Net.HttpListenerContext request;
+                try { request = await server.GetContextAsync(); }
+                catch (Exception) when (!server.IsListening) { return; }
+                using var reply = request.Response;
+                reply.ContentType = "audio/mpeg";
+                reply.ContentLength64 = bytes.Length;
+                if (request.Request.HttpMethod != "HEAD")
+                    try { await reply.OutputStream.WriteAsync(bytes, token); }
+                    catch (System.Net.HttpListenerException) { }
+            }
+        }
+        var serve = Serve();
+        try
+        {
+            string folder = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(file)!, "direct test")).FullName;
+            var start = Tools.CreateEngineProcess(DownloadEngine.Video, folder);
+            Tools.AddVideoArguments(start, new DownloadOptions(DownloadEngine.Video, folder, "Best") { AriaConnections = 4 });
+            start.ArgumentList.Add("--verbose");
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(local + "direct.mp3");
+            var messages = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            int code = await Tools.RunAsync(start, messages.Enqueue, token);
+            if (code != 0 || !messages.Any(line => line.Contains("Invoking aria2c", StringComparison.OrdinalIgnoreCase))
+                || !File.ReadAllBytes(Directory.GetFiles(folder, "*.mp3").Single()).SequenceEqual(bytes))
+                throw new InvalidOperationException("Direct aria2 transfer failed. " + string.Join("\n", messages.TakeLast(12)));
+        }
+        finally { server.Stop(); await serve; }
+    }
+
 }

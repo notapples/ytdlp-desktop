@@ -13,8 +13,11 @@ internal sealed class ToolSetupWindow : Form
     private readonly Label status = Ui.Label("Downloads go to your local app data folder.", muted: true);
     private CancellationTokenSource? active;
 
-    internal ToolSetupWindow()
+    private readonly ToolInstaller.Package? requested;
+
+    internal ToolSetupWindow(ToolInstaller.Package? requested = null)
     {
+        this.requested = requested;
         Ui.Style(this);
         Text = "Set up download tools";
         StartPosition = FormStartPosition.CenterParent;
@@ -87,7 +90,7 @@ internal sealed class ToolSetupWindow : Form
                 : package.Optional ? $"{package.Label}   ·   Optional   ·   {package.Repository}"
                 : $"{string.Join(" + ", missing)}   ·   {package.Repository}";
             check.Enabled = !found;
-            check.Checked = !found && (check.Checked || (!initialized && !package.Optional));
+            check.Checked = !found && (check.Checked || (!initialized && (requested is null ? !package.Optional : package == requested)));
         }
         initialized = true;
         RefreshButtons();
