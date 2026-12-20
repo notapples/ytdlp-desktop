@@ -79,6 +79,12 @@ try
     presets.Update(original, edited);
     if (presets.Load(shortLink) != edited || presets.Load(otherLink) != revised || presets.History().Length != 2)
         throw new InvalidOperationException("Editing a saved entry must update its original link and preserve other entries.");
+    presets.Delete(original);
+    if (presets.Load(shortLink) is not null || presets.Load(otherLink) != revised || presets.History().Length != 1)
+        throw new InvalidOperationException("Deleting saved tags must preserve other links.");
+    presets.Delete(presets.History().Single());
+    if (presets.History().Length != 0 || !File.Exists(Path.Combine(presetFolder, "broken.json")))
+        throw new InvalidOperationException("Deleting the last entry must leave unrelated files alone.");
 
     string existing = Path.Combine(work.FullName, $"Smoke [{videoId}].mp3");
     string index = Path.Combine(work.FullName, "tag-index");

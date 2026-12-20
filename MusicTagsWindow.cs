@@ -16,6 +16,7 @@ internal sealed class MusicTagsWindow : Form
     private readonly TextBox genre = Field("Genre");
     private readonly ComboBox matches = Ui.Select("Music metadata matches");
     private readonly ComboBox history = Ui.Select("Saved tags history");
+    private readonly Button? deleteEntry;
     private readonly Button loadSaved = Ui.Button("Load saved tags");
     private readonly Button search = Ui.Button("Search MusicBrainz");
     private readonly Button searchYouTubeMusic = Ui.Button("Look up on YouTube Music");
@@ -57,7 +58,7 @@ internal sealed class MusicTagsWindow : Form
         var heading = Ui.Label(Text);
         heading.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
         layout.Controls.Add(heading, 0, 0);
-        layout.Controls.Add(Ui.Label(manage ? "Choose an entry to edit its tags and artwork."
+        layout.Controls.Add(Ui.Label(manage ? "Choose a saved entry to edit or delete. Your audio files stay unchanged."
             : "For playlist links, tags apply to the first track.", muted: true), 0, 1);
         var savedTags = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
         savedTags.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -65,7 +66,14 @@ internal sealed class MusicTagsWindow : Form
         history.Dock = DockStyle.Fill;
         history.DropDownWidth = 620;
         savedTags.Controls.Add(history, 0, 0);
-        savedTags.Controls.Add(loadSaved, 1, 0);
+        if (manage)
+        {
+            deleteEntry = Ui.Button("Delete…");
+            deleteEntry.Click += (_, _) => DeleteSelected();
+            savedTags.Controls.Add(Ui.Row(loadSaved, deleteEntry), 1, 0);
+        }
+        else
+            savedTags.Controls.Add(loadSaved, 1, 0);
         layout.Controls.Add(savedTags, 0, 2);
         var results = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
         results.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -163,7 +171,7 @@ internal sealed class MusicTagsWindow : Form
         clear.Click += (_, _) => { cover = null; ShowCover(); };
         save.Click += (_, _) => Confirm();
         remember.Click += (_, _) => SaveTags();
-        history.SelectedIndexChanged += (_, _) => loadSaved.Enabled = !busy && history.SelectedItem is SavedMusicTags;
+        history.SelectedIndexChanged += (_, _) => UpdateHistoryActions();
         loadSaved.Click += (_, _) =>
         {
             if (history.SelectedItem is SavedMusicTags item)
@@ -321,7 +329,7 @@ internal sealed class MusicTagsWindow : Form
         search.Enabled = swap.Enabled = save.Enabled = remember.Enabled = matches.Enabled = browse.Enabled = canEdit;
         searchYouTubeMusic.Enabled = canEdit && videoId is not null;
         history.Enabled = !value && history.Items.Count > 1;
-        loadSaved.Enabled = !value && history.SelectedItem is SavedMusicTags;
+        UpdateHistoryActions();
         foreach (var editor in new[] { title, artist, albumArtist, album, track, year, genre })
             editor.ReadOnly = !canEdit;
         apply.Enabled = canEdit && HasMatch;
@@ -369,6 +377,45 @@ internal sealed class MusicTagsWindow : Form
             status.Text = "Saved tags loaded. Review them or select Use these tags.";
         }
         ShowCover();
+    }
+
+    private void UpdateHistoryActions()
+    {
+        loadSaved.Enabled = !busy && history.SelectedItem is SavedMusicTags;
+        if (deleteEntry is not null)
+            deleteEntry.Enabled = loadSaved.Enabled;
+    }
+
+    private void DeleteSelected()
+    {
+        if (busy || history.SelectedItem is not SavedMusicTags entry)
+            return;
+        bool current = editing?.FileName == entry.FileName;
+        string warning = current ? "\nUnsaved edits to this entry will also be lost." : "";
+        if (MessageBox.Show(this, $"Delete saved tags for “{entry}”?{warning}\n\nAudio and image files will be kept.",
+            "Delete saved tags", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
+            MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+        try
+        {
+            presets.Delete(entry);
+            if (current)
+            {
+                editing = null;
+                foreach (var field in new[] { title, artist, albumArtist, album, track, year, genre })
+                    field.Clear();
+                matches.Items.Clear();
+                cover = null;
+                ShowCover();
+            }
+            RefreshHistory();
+            SetBusy(false);
+            status.Text = editing is null ? "Saved entry deleted." : $"Entry deleted. Still editing {editing}.";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            status.Text = "Could not delete this entry. Check folder permissions and try again.";
+        }
     }
 
     private void RefreshHistory()

@@ -53,6 +53,14 @@ internal sealed class MusicTagPresets(string folder)
     internal void Update(SavedMusicTags entry, MusicTags tags) =>
         Write(Path.Combine(folder, entry.FileName), tags);
 
+    internal void Delete(SavedMusicTags entry)
+    {
+        string key = Path.GetFileNameWithoutExtension(entry.FileName);
+        if (key.Length != 64 || !key.All(Uri.IsHexDigit) || entry.FileName != key + ".json")
+            throw new ArgumentException("Invalid saved tag filename.", nameof(entry));
+        File.Delete(Path.Combine(folder, entry.FileName));
+    }
+
     private void Write(string destination, MusicTags tags)
     {
         Directory.CreateDirectory(folder);

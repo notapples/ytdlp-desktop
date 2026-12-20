@@ -42,13 +42,13 @@ Choose **Live · Streamlink** under **Source** and paste a direct stream or chan
 
 Recording activity shows elapsed time, size, and transfer speed. **Stop queue** ends the live capture and keeps the recorded bytes. Under **Settings → Download options**, you can enable FFmpeg remuxing to MP4. If remuxing fails, the original recording remains available. Finished, stopped, and failed recordings appear in the queue after restarting. Select a recording and click **Show files** or **Activity**. **Retry** starts a new recording and keeps the earlier file.
 
-Streamlink is optional. **Settings → Tool paths** shows its version and lets you choose an executable manually. Auto-discovery checks PATH, the app directory, and Windows pipx locations, including configured `PIPX_BIN_DIR` and `PIPX_HOME`. VLC is required for playback. FFmpeg is required for remuxing and streams with separate audio and video. Use **Settings → Advanced engine arguments → Streamlink** to run Streamlink-specific CLI options.
+Streamlink is optional. **Settings → Tool paths** shows its version and lets you choose an executable manually. Auto-discovery checks PATH, the app directory, and Windows pipx locations, including configured `PIPX_BIN_DIR` and `PIPX_HOME`. VLC is required for playback. FFmpeg is required for remuxing and streams with separate audio and video. Use **Settings → Run a tool directly (advanced) → Streamlink** to run Streamlink-specific CLI options.
 
 For playlists, turn on **Include linked playlists** and enter `5:` to start at item 5 or `1,3,5:8` to select specific items. A playlist-only link can still download a playlist. Resolutions depend on the source. spotDL reads Spotify metadata and matches recordings from its audio providers. Selecting a higher bitrate or a lossless output cannot add quality that the source lacks.
 
 ## Music tags
 
-Click **Saved tags** on the main screen, choose a saved entry, then click **Edit entry**. Change any field or the cover choice and click **Save changes** to update that entry for future use.
+Click **Saved tags** on the main screen, choose a saved entry, then click **Edit entry**. Change any field or the cover choice and click **Save changes** to update that entry for future use. To remove a saved entry, select it and click **Delete…**. Confirming removes only the saved settings for that track. Your audio files and images stay untouched.
 
 Select an MP3, M4A, Opus, or FLAC audio format with yt-dlp and turn on **Review music tags**. Paste a link and click **Download now** or **Add to queue**. The app reads track details from the source, searches [MusicBrainz](https://musicbrainz.org/), and lets you choose the recording and release. Review the title, artist, album artist, album, track number, release year, and genre. You can type any of those values yourself, use the release's [Cover Art Archive](https://coverartarchive.org/) artwork, or choose a local JPG or PNG.
 
@@ -60,7 +60,7 @@ If an upload's title puts the song before the artist, choose **Swap title and ar
 
 ## Advanced options
 
-Choose **Settings → Advanced engine arguments** to run arguments from the installed version of yt-dlp, spotDL, or gallery-dl. **Engine help** shows that version's options. Enter the operation, switches, values, and links one argument per line. A value containing spaces stays on one line without surrounding quotes. Optional standard input is sent once and closed. The engine runs in the selected save folder and can read or change files according to the arguments you give it.
+Choose **Settings → Run a tool directly (advanced)** to run arguments from the installed version of yt-dlp, spotDL, or gallery-dl. **Show tool options** shows that version's options. Enter the operation, switches, values, and links one argument per line. A value containing spaces stays on one line without surrounding quotes. Optional standard input is sent once and closed. The engine runs in the selected save folder and can read or change files according to the arguments you give it.
 
 **Check companion tools** reports FFmpeg, FFprobe, and Deno versions. FFmpeg and FFprobe support merging and audio extraction. Deno is available to the engines that use it. For yt-dlp, keep FFmpeg and FFprobe in the same folder when possible.
 

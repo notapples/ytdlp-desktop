@@ -28,7 +28,7 @@ internal sealed class OptionsWindow : Form
         Settings = settings;
         Ui.Style(this);
         Text = $"{Tools.Label(engine)} download options";
-        ClientSize = new Size(490, engine == DownloadEngine.Video ? 431 : 252);
+        ClientSize = new Size(560, engine == DownloadEngine.Video ? 478 : 284);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ShowInTaskbar = false;
@@ -46,13 +46,13 @@ internal sealed class OptionsWindow : Form
                 playlist.Checked = settings.Playlist;
                 playlistItems.Text = settings.PlaylistItems ?? "";
                 playlistItems.PlaceholderText = "5: starts at item 5; 1,3,5:8 selects items";
-                playlistItems.Enabled = playlist.Checked;
-                playlist.CheckedChanged += (_, _) => playlistItems.Enabled = playlist.Checked;
+                playlistItems.ReadOnly = !playlist.Checked;
+                playlist.CheckedChanged += (_, _) => playlistItems.ReadOnly = !playlist.Checked;
                 captions.Checked = settings.Captions;
                 languages.Text = settings.Languages;
                 languages.PlaceholderText = "For example en,es";
-                languages.Enabled = captions.Checked;
-                captions.CheckedChanged += (_, _) => languages.Enabled = captions.Checked;
+                languages.ReadOnly = !captions.Checked;
+                captions.CheckedChanged += (_, _) => languages.ReadOnly = !captions.Checked;
                 thumbnail.Checked = settings.Thumbnail;
                 cover.Checked = settings.Cover;
                 cover.Enabled = supportsCover;
@@ -140,7 +140,7 @@ internal sealed class OptionsWindow : Form
         int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out result) && result > 0;
 
     private static CheckBox Check(string text) =>
-        new() { Text = text, AutoSize = true, ForeColor = Ui.Ink, Margin = new Padding(3, 3, 3, 5) };
+        new Ui.OptionCheck { Text = text, AutoSize = true, ForeColor = Ui.Ink, Margin = new Padding(3, 3, 3, 5) };
 
     private static Control Field(Control field)
     {

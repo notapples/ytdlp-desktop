@@ -8,15 +8,15 @@ internal sealed class ToolPathsWindow : Form
     {
         Ui.Style(this);
         Text = "Tool paths";
-        ClientSize = new Size(760, 460);
+        ClientSize = new Size(886, 560);
         StartPosition = FormStartPosition.CenterParent;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MinimumSize = new Size(640, 400);
         ShowInTaskbar = false;
-        MinimizeBox = MaximizeBox = false;
+        MinimizeBox = false;
         Tools.RefreshDiscovery();
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(16), ColumnCount = 4,
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16), ColumnCount = 4,
             RowCount = Tools.ToolNames.Length + 4 };
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 88));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -24,19 +24,22 @@ internal sealed class ToolPathsWindow : Form
         heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
         table.Controls.Add(heading, 0, 0);
         table.SetColumnSpan(heading, 4);
-        var help = Ui.Label("Browse to an existing .exe, or select Auto to look on PATH.", muted: true);
+        var help = Ui.Label("Browse to choose a program, or select Auto to let the app find it.", muted: true);
         table.Controls.Add(help, 0, 1);
         table.SetColumnSpan(help, 4);
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, 32));
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, 28));
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        help.Margin = new Padding(3, 6, 3, 12);
         var version = Ui.Label("", muted: true);
         for (int index = 0; index < Tools.ToolNames.Length; index++)
         {
-            table.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
+            table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             AddTool(table, index + 2, Tools.ToolNames[index], version);
         }
         int footer = Tools.ToolNames.Length + 2;
-        table.RowStyles.Add(new RowStyle(SizeType.Absolute, 26));
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        version.Margin = new Padding(3, 10, 3, 6);
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         table.Controls.Add(version, 0, footer);
         table.SetColumnSpan(version, 4);
         var done = Ui.Button("Done", primary: true);
@@ -58,6 +61,9 @@ internal sealed class ToolPathsWindow : Form
         path.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         var browse = Ui.Button("Browse…");
         var reset = Ui.Button("Auto");
+        label.Margin = new Padding(3, 0, 14, 0);
+        browse.Anchor = reset.Anchor = AnchorStyles.Left;
+        browse.Margin = reset.Margin = new Padding(4, 6, 4, 6);
         browse.AccessibleName = $"Browse for {name}";
         reset.AccessibleName = $"Automatically find {name}";
         table.Controls.Add(label, 0, row);
