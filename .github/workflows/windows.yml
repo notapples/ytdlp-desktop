@@ -2,8 +2,7 @@ name: Windows build
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    branches: [release/windows-v0.7.4]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -43,6 +42,10 @@ jobs:
           dotnet run --project tests/TaggingSmoke/TaggingSmoke.csproj -c Release -- --streamlink
       - name: Publish Windows x64 application
         run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=None -o publish
+      - name: Verify Windows updater file version
+        run: |
+          $version = (Get-Item publish/YtDlpDesktop.exe).VersionInfo
+          if ([version]::new($version.FileMajorPart, $version.FileMinorPart, $version.FileBuildPart, $version.FilePrivatePart) -ne [version]'0.7.4.0') { throw "Unexpected file version" }
       - name: Package application
         run: Compress-Archive -LiteralPath publish/YtDlpDesktop.exe -DestinationPath YtDlpDesktop-win-x64.zip
       - uses: actions/upload-artifact@v7
@@ -52,7 +55,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag' || inputs.publish_version != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/release/windows-v0.7.4'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -65,8 +68,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.publish_version || github.ref_name }}
-          RELEASE_COMMIT: ${{ github.sha }}
+          RELEASE_TAG: v0.7.4
+          RELEASE_COMMIT: f063cd069cf8fc4573f52937b5cdb05daf7e5a9c
           REF_TYPE: ${{ github.ref_type }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -76,5 +79,5 @@ jobs:
           if [[ "$REF_TYPE" == tag ]]; then
             gh release create "$RELEASE_TAG" YtDlpDesktop-win-x64.zip --verify-tag --generate-notes
           else
-            gh release create "$RELEASE_TAG" YtDlpDesktop-win-x64.zip --target "$RELEASE_COMMIT" --generate-notes
+            gh release create "$RELEASE_TAG" YtDlpDesktop-win-x64.zip --target "$RELEASE_COMMIT" --generate-notes --notes 'Both tools are optional. Choose Settings → Set up tools to install MediaInfo CLI, then hover over a completed file or right-click for the full report. With yt-dlp selected, open Settings → Download options → Download acceleration to try aria2 for direct downloads. Start with four connections. Acceleration is off by default.'
           fi
