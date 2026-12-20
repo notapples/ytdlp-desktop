@@ -28,13 +28,15 @@ internal sealed class OptionsWindow : Form
         Settings = settings;
         Ui.Style(this);
         Text = $"{Tools.Label(engine)} download options";
-        ClientSize = new Size(560, engine == DownloadEngine.Video ? 478 : 284);
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         ShowInTaskbar = false;
         MinimizeBox = MaximizeBox = false;
-        var content = new FlowLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18, 14, 18, 10),
-            FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true };
+        var content = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(18, 14, 18, 16), MinimumSize = new Size(500, 0),
+            FlowDirection = FlowDirection.TopDown, WrapContents = false };
         Controls.Add(content);
         var heading = Ui.Label(Text);
         heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
@@ -57,7 +59,7 @@ internal sealed class OptionsWindow : Form
                 cover.Checked = settings.Cover;
                 cover.Enabled = supportsCover;
                 if (!supportsCover)
-                    cover.Text += " (choose a supported format first)";
+                    cover.Text = "Cover art unavailable for this format";
                 metadata.Checked = settings.Metadata;
                 content.Controls.AddRange([playlist, Field(playlistItems), captions, Field(languages), thumbnail, cover, metadata]);
                 break;
