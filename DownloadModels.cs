@@ -12,6 +12,7 @@ internal sealed record EngineChoice(DownloadEngine Value, string Label)
 
 internal sealed record DownloadOptions(DownloadEngine Engine, string Folder, string FormatLabel)
 {
+    public int AriaConnections { get; init; }
     public SegmentProfile? Segments { get; init; }
     public string Summary => $"{Tools.Label(Engine)} · {FormatLabel}" +
         (Segments is null ? "" : $" · SponsorBlock · {Segments.Label}");
@@ -81,6 +82,7 @@ internal sealed record DesktopSettings(string Folder, int Format, int Quality, b
     public bool Lyrics { get; init; }
     public SegmentProfile VideoSegments { get; init; } = new(SegmentMode.Off, SegmentKind.Sponsor);
     public SegmentProfile AudioSegments { get; init; } = new(SegmentMode.Off, SegmentKind.NonMusic);
+    public int AriaConnections { get; init; }
     public bool GalleryMetadata { get; init; }
     public bool RemuxRecording { get; init; }
     public bool CheckUpdatesOnStartup { get; init; }

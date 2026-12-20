@@ -18,7 +18,7 @@ internal static class Tools
         new(DownloadEngine.Live, "Streamlink")
     ];
     internal static readonly string[] CompanionNames = ["ffmpeg", "ffprobe", "deno"];
-    internal static readonly string[] ToolNames = [.. Engines.Select(engine => engine.Label), .. CompanionNames, "VLC"];
+    internal static readonly string[] ToolNames = [.. Engines.Select(engine => engine.Label), .. CompanionNames, "VLC", "aria2c", "mediainfo"];
 
     internal static string Label(DownloadEngine engine) => Engines[(int)engine].Label;
     internal static string? Executable(DownloadEngine engine) => Executable(Label(engine));
@@ -45,7 +45,7 @@ internal static class Tools
     {
         if (Linked.TryGetValue(name, out string? path) && File.Exists(path))
             return path;
-        if (Detected.TryGetValue(name, out path))
+        if (Detected.TryGetValue(name, out path) && (path is null || File.Exists(path)))
             return path;
         string filename = name.ToLowerInvariant() + ".exe";
         string[] search = Environment.GetEnvironmentVariable("PATH")?.Split(Path.PathSeparator) ?? [];
@@ -256,6 +256,13 @@ internal static class Tools
         ];
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
+
+        if (options.AriaConnections is 2 or 4 or 8 or 16 && Executable("aria2c") is string aria)
+        {
+            int connections = options.AriaConnections;
+            AddOption(start, "--downloader", "http:" + aria);
+            AddOption(start, "--downloader-args", $"aria2c:-x{connections} -s{connections} -j1");
+        }
 
         if (options.Segments is { } segments)
         {

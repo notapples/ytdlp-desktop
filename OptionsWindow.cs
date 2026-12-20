@@ -78,6 +78,20 @@ internal sealed class OptionsWindow : Form
                     RefreshSummary();
                 };
                 content.Controls.Add(Ui.Row(sponsor, summary));
+                var speed = Ui.Button("Download acceleration…");
+                var state = Ui.Label("", muted: true);
+                void ShowSpeed() => state.Text = Settings.AriaConnections is 2 or 4 or 8 or 16
+                    ? Tools.Executable("aria2c") is null ? "Off · aria2 missing" : $"aria2 · {Settings.AriaConnections} connections"
+                    : "Off";
+                ShowSpeed();
+                speed.Click += (_, _) =>
+                {
+                    using var dialog = new AccelerationWindow(Settings.AriaConnections);
+                    if (dialog.ShowDialog(this) == DialogResult.OK)
+                        Settings = Settings with { AriaConnections = dialog.Connections };
+                    ShowSpeed();
+                };
+                content.Controls.Add(Ui.Row(speed, state));
                 break;
             case DownloadEngine.Music:
                 Ui.Fill(provider, Providers, settings.Provider);

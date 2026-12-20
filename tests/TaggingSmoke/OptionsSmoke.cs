@@ -11,6 +11,12 @@ internal sealed class OptionsSmoke : Control
             {
                 using var probe = new OptionsSmoke();
                 SponsorBlockSmoke.Verify();
+                using var speed = new AccelerationWindow(4) { Opacity = 0 };
+                speed.Show();
+                var panel = speed.Controls.OfType<FlowLayoutPanel>().Single();
+                if (!speed.ClientRectangle.Contains(panel.Bounds) || panel.Controls.OfType<ComboBox>().Single().SelectedIndex != 2)
+                    throw new InvalidOperationException("Acceleration controls do not fit or restore correctly.");
+                speed.Close();
                 foreach (bool supportsCover in new[] { false, true })
                     probe.CheckDialog(supportsCover);
             }

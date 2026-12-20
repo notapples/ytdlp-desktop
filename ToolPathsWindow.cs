@@ -8,7 +8,7 @@ internal sealed class ToolPathsWindow : Form
     {
         Ui.Style(this);
         Text = "Tool paths";
-        ClientSize = new Size(886, 560);
+        ClientSize = new Size(886, 650);
         StartPosition = FormStartPosition.CenterParent;
         MinimumSize = new Size(640, 400);
         ShowInTaskbar = false;
@@ -81,7 +81,7 @@ internal sealed class ToolPathsWindow : Form
 
         browse.Click += async (_, _) =>
         {
-            bool companion = Tools.CompanionNames.Contains(name, StringComparer.OrdinalIgnoreCase);
+            bool companion = name is "aria2c" or "mediainfo" || Tools.CompanionNames.Contains(name, StringComparer.OrdinalIgnoreCase);
             string filename = name.ToLowerInvariant() + ".exe";
             using var picker = new OpenFileDialog { Title = $"Select the {name} executable", CheckFileExists = true,
                 Filter = companion ? $"{filename}|{filename}" : "Windows executables (*.exe)|*.exe" };

@@ -24,7 +24,9 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
-      - name: Verify music tags with FFmpeg and FFprobe
+      - name: Verify media tools, music tags and Windows dialogs
+        env:
+          YTDLP_VERIFY_OPTIONAL_TOOLS: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: |
           if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
             choco install ffmpeg --yes --no-progress

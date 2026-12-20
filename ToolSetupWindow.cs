@@ -4,7 +4,7 @@ internal sealed class ToolSetupWindow : Form
 {
     private static readonly string Dismissed = Path.Combine(Tools.DataDirectory, "setup-seen");
     internal static bool ShouldPrompt => !File.Exists(Dismissed)
-        && ToolInstaller.Packages.Any(package => package.Names.Any(name => Tools.Executable(name) is null));
+        && ToolInstaller.Packages.Any(package => !package.Optional && package.Names.Any(name => Tools.Executable(name) is null));
 
     private readonly Dictionary<ToolInstaller.Package, CheckBox> choices = new();
     private readonly Button download = Ui.Button("Download selected", primary: true);
@@ -30,7 +30,7 @@ internal sealed class ToolSetupWindow : Form
         var title = Ui.Label("Set up download tools");
         title.Font = new Font(Font.FontFamily, 16, FontStyle.Bold);
         panel.Controls.Add(title);
-        panel.Controls.Add(Ui.Label("Select what to download from GitHub. You can return in Settings → Set up tools."));
+        panel.Controls.Add(Ui.Label("Select the tools you want to install. You can return in Settings → Set up tools."));
         foreach (var package in ToolInstaller.Packages)
         {
             var check = new Ui.OptionCheck { ForeColor = Ui.Ink, AutoSize = true, Margin = new Padding(4, 14, 4, 0) };
@@ -84,9 +84,10 @@ internal sealed class ToolSetupWindow : Form
             var missing = package.Names.Where(name => Tools.Executable(name) is null).ToArray();
             bool found = missing.Length == 0;
             check.Text = found ? $"{package.Label}   ·   Found"
+                : package.Optional ? $"{package.Label}   ·   Optional   ·   {package.Repository}"
                 : $"{string.Join(" + ", missing)}   ·   {package.Repository}";
             check.Enabled = !found;
-            check.Checked = !found && (check.Checked || !initialized);
+            check.Checked = !found && (check.Checked || (!initialized && !package.Optional));
         }
         initialized = true;
         RefreshButtons();

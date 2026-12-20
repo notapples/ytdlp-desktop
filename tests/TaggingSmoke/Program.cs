@@ -126,6 +126,7 @@ try
     {
         string file = Path.Combine(work.FullName, $"track.{format}");
         await RunAsync("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=frequency=440:duration=0.3", "-c:a", encoder, file);
+        if (format == "mp3") await OptionalToolsSmoke.VerifyAsync(file);
         string AudioHash() => RunAsync("ffmpeg", "-v", "error", "-i", file, "-map", "0:a", "-c", "copy",
             "-f", "hash", "-hash", "sha256", "-").GetAwaiter().GetResult();
         string before = AudioHash();
