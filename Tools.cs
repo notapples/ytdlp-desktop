@@ -87,8 +87,7 @@ internal static class Tools
             case DownloadEngine.Live:
                 throw new ArgumentException("Use the livestream runner for Streamlink jobs.", nameof(options));
             case DownloadEngine.Music:
-                start.ArgumentList.Add("download");
-                start.ArgumentList.Add(SpotifyQuery(url));
+                AddSpotifyQuery(start, url);
                 AddOption(start, "--format", options.Container!);
                 if (Executable("ffmpeg") is string ffmpeg)
                     AddOption(start, "--ffmpeg", ffmpeg);
@@ -124,7 +123,7 @@ internal static class Tools
         }
         if (options.Engine == DownloadEngine.Video && options.Audio && options.Tags is null && IsYouTube(url))
         {
-            AddOption(start, "--print", "after_move:DESKTOP_SONG|%(.{filepath,id,title,track,artist,artists,creator,album,album_artist,album_artists,track_number,release_year,release_date,genre,genres})j");
+            AddOption(start, "--print", "after_move:DESKTOP_SONG|%(.{filepath,id,title,track,artist,artists,creator,uploader,album,album_artist,album_artists,track_number,release_year,release_date,genre,genres})j");
             return await RunAsync(start, report, token, readOutput: async stream =>
             {
                 using var reader = new StreamReader(stream, Encoding.UTF8, true, 4096, leaveOpen: true);
@@ -150,6 +149,13 @@ internal static class Tools
         return await RunAsync(start, report, token);
     }
 
+    internal static void AddSpotifyQuery(ProcessStartInfo start, Uri url)
+    {
+        // Keep both positional arguments together before variadic provider switches.
+        start.ArgumentList.Add("download");
+        start.ArgumentList.Add(SpotifyQuery(url));
+    }
+
     internal static string SpotifyQuery(Uri uri)
     {
         if (!uri.Host.Equals("open.spotify.com", StringComparison.OrdinalIgnoreCase))
@@ -169,7 +175,7 @@ internal static class Tools
             && field.Length > 5 && (uri.AbsolutePath.TrimEnd('/') == "/playlist"
                 || !field.StartsWith("list=RD", StringComparison.Ordinal)));
 
-    private static async Task FinishSongAsync(string json, DownloadOptions options, Action<string> report,
+    internal static async Task FinishSongAsync(string json, DownloadOptions options, Action<string> report,
         CancellationToken token)
     {
         using var doc = JsonDocument.Parse(json);
