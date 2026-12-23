@@ -19,7 +19,7 @@ An all-in-one Windows downloader that wraps **yt-dlp**, **spotDL**, **gallery-dl
 3. If prompted, select the missing tools you want and click **Download selected**, choose existing files, or click **Decline** to continue. Reopen **Settings → Set up tools** at any time. Setup verifies GitHub release SHA-256 digests for yt-dlp, Gyan’s FFmpeg essentials build (including FFprobe), and Deno before installing missing executables in `%LOCALAPPDATA%\YtDlpDesktop\tools`.
 4. Paste one link per line. **Automatic** uses spotDL for Spotify links and yt-dlp for other links. Choose **Images · gallery-dl** to use gallery-dl. Choose format, quality, and save folder below the links.
 5. Click **Download now** to start immediately, or **Add to queue** to prepare several batches before clicking **Start queue**. Open **Settings → Download options** for options for the selected engine.
-6. **Stop queue** stops the active job and leaves the remaining links queued. Select a finished or failed row for **Show files**, **Activity**, or **Retry**.
+6. **Settings → Simultaneous downloads** lets you run 1–10 links at a time (default 5). Change it while the queue is idle. Each playlist link occupies one slot. **Stop queue** stops all active jobs and leaves waiting links queued. Select a finished or failed row for **Show files**, **Activity**, or **Retry**.
 
 **Settings → Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to a missing executable, or keep it on PATH or beside the app.
 
