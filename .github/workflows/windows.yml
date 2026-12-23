@@ -2,14 +2,7 @@ name: Windows build
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      publish_version:
-        description: 'Optional release tag, e.g. v0.1.0'
-        type: string
+    branches: [publish/v0.7.7]
 
 permissions:
   contents: read
@@ -20,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: 65a3f8b5beb68c0288dc0317ad4c1dc86aa5b79e
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -57,7 +51,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag' || inputs.publish_version != ''
+    if: github.ref == 'refs/heads/publish/v0.7.7'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -70,8 +64,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.publish_version || github.ref_name }}
-          RELEASE_COMMIT: ${{ github.sha }}
+          RELEASE_TAG: v0.7.7
+          RELEASE_COMMIT: 65a3f8b5beb68c0288dc0317ad4c1dc86aa5b79e
           REF_TYPE: ${{ github.ref_type }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
