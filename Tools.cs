@@ -87,7 +87,7 @@ internal static class Tools
             case DownloadEngine.Live:
                 throw new ArgumentException("Use the livestream runner for Streamlink jobs.", nameof(options));
             case DownloadEngine.Music:
-                start.ArgumentList.Add("download");
+                AddSpotifyQuery(start, url);
                 AddOption(start, "--format", options.Container!);
                 if (Executable("ffmpeg") is string ffmpeg)
                     AddOption(start, "--ffmpeg", ffmpeg);
@@ -116,9 +116,90 @@ internal static class Tools
                 AddVideoArguments(start, options);
                 break;
         }
-        start.ArgumentList.Add("--");
-        start.ArgumentList.Add(options.Tags is not null ? SingleTrackUrl(url).AbsoluteUri : url.AbsoluteUri);
+        if (options.Engine != DownloadEngine.Music)
+        {
+            start.ArgumentList.Add("--");
+            start.ArgumentList.Add(options.Tags is not null ? SingleTrackUrl(url).AbsoluteUri : url.AbsoluteUri);
+        }
+        if (options.Engine == DownloadEngine.Video && options.Audio && options.Tags is null && IsYouTube(url))
+        {
+            AddOption(start, "--print", "after_move:DESKTOP_SONG|%(.{filepath,id,title,track,artist,artists,creator,uploader,album,album_artist,album_artists,track_number,release_year,release_date,genre,genres})j");
+            return await RunAsync(start, report, token, readOutput: async stream =>
+            {
+                using var reader = new StreamReader(stream, Encoding.UTF8, true, 4096, leaveOpen: true);
+                while (await reader.ReadLineAsync(token) is string line)
+                {
+                    const string marker = "DESKTOP_SONG|";
+                    if (!line.StartsWith(marker, StringComparison.Ordinal))
+                    {
+                        report(line);
+                        continue;
+                    }
+                    try
+                    {
+                        await FinishSongAsync(line[marker.Length..], options, report, token);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        report("Could not finish music tags or filename. Audio kept. " + error.Message);
+                    }
+                }
+            });
+        }
         return await RunAsync(start, report, token);
+    }
+
+    internal static void AddSpotifyQuery(ProcessStartInfo start, Uri url)
+    {
+        // Keep both positional arguments together before variadic provider switches.
+        start.ArgumentList.Add("download");
+        start.ArgumentList.Add(SpotifyQuery(url));
+    }
+
+    internal static string SpotifyQuery(Uri uri)
+    {
+        if (!uri.Host.Equals("open.spotify.com", StringComparison.OrdinalIgnoreCase))
+            return uri.AbsoluteUri;
+        string[] parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length >= 2 && parts[^2] is "track" or "album" or "playlist" or "artist"
+            && parts[^1].All(char.IsAsciiLetterOrDigit))
+            return $"https://open.spotify.com/{parts[^2]}/{parts[^1]}";
+        return uri.AbsoluteUri;
+    }
+
+    internal static bool IsYouTube(Uri uri) => uri.Host is "youtube.com" or "youtu.be"
+        || uri.Host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase);
+
+    internal static bool IsPlaylist(Uri uri) => IsYouTube(uri) &&
+        uri.Query.TrimStart('?').Split('&').Any(field => field.StartsWith("list=", StringComparison.Ordinal)
+            && field.Length > 5 && (uri.AbsolutePath.TrimEnd('/') == "/playlist"
+                || !field.StartsWith("list=RD", StringComparison.Ordinal)));
+
+    internal static async Task FinishSongAsync(string json, DownloadOptions options, Action<string> report,
+        CancellationToken token)
+    {
+        using var doc = JsonDocument.Parse(json);
+        string file = Path.GetFullPath(doc.RootElement.GetProperty("filepath").GetString()!);
+        if (!string.Equals(Path.GetDirectoryName(file), Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Folder)),
+                StringComparison.OrdinalIgnoreCase) || !File.Exists(file)
+            || !Path.GetExtension(file).Equals("." + options.Container, StringComparison.OrdinalIgnoreCase))
+            return;
+        string? id = doc.RootElement.GetProperty("id").GetString();
+        var tags = MusicLookup.ReadSource(json);
+        if (options.Container == "mp3")
+        {
+            try
+            {
+                string? note = await MusicTagWriter.WriteAsync(file, options.Folder, tags, report, token);
+                if (note is not null) report(note);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                report("Kept original audio tags. " + error.Message);
+            }
+        }
+        string renamed = MusicTagWriter.RenameAudio(file, tags with { Artist = "" }, id + options.Segments?.Suffix);
+        report("DESKTOP_FILE|" + JsonSerializer.Serialize(renamed));
     }
 
     internal static Task<int> RunEngineAsync(DownloadEngine engine, string folder, IEnumerable<string> arguments,
@@ -308,7 +389,7 @@ internal static class Tools
                     AddOption(start, "--format-sort", "vcodec:h264,acodec:aac");
             }
         }
-        if (options.PlaylistItems is string items)
+        if (options.Playlist && options.PlaylistItems is { Length: > 0 } items)
             AddOption(start, "--playlist-items", items);
         if (options.Captions)
         {
@@ -319,9 +400,9 @@ internal static class Tools
         }
         if (options.Thumbnail)
             start.ArgumentList.Add("--write-thumbnail");
-        if (options.Cover)
+        if (options.Cover || options.Container == "mp3")
             start.ArgumentList.Add("--embed-thumbnail");
-        if (options.Metadata)
+        if (options.Metadata || options.Container == "mp3")
             start.ArgumentList.Add("--embed-metadata");
     }
 

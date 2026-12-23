@@ -831,6 +831,8 @@ internal sealed class MainWindow : Form
                 continue;
             }
             var options = Options(mode.SelectedIndex == 0 ? Route(url!) : currentEngine);
+            if (options.Engine == DownloadEngine.Video && Tools.IsPlaylist(url!))
+                options = options with { Playlist = true };
             var segments = SegmentProfile.ForJob(settings, url!, options);
             if (segments is not null)
             {
@@ -847,7 +849,7 @@ internal sealed class MainWindow : Form
                 duplicate++;
                 continue;
             }
-            if (reviewTags.Checked && options.Engine == DownloadEngine.Video && MusicTagWriter.Supports(options.Container))
+            if (reviewTags.Checked && !options.Playlist && options.Engine == DownloadEngine.Video && MusicTagWriter.Supports(options.Container))
             {
                 if (Tools.Executable("ffmpeg") is null || !Tools.IsReady(DownloadEngine.Video))
                 {
@@ -950,7 +952,8 @@ internal sealed class MainWindow : Form
                                 Say("Embedding music tags and artwork…");
                                 tagNote = await MusicTagWriter.WriteAsync(audio, job.Options.Folder, tags, output.Add, cancellation.Token);
                                 DrainOutput();
-                                job.FilePath = MusicTagWriter.RenameAudio(audio, tags, mediaId);
+                                job.FilePath = MusicTagWriter.RenameAudio(audio,
+                                    Tools.IsYouTube(job.Uri) ? tags with { Artist = "" } : tags, mediaId);
                                 if (tags.Title.Length > 0)
                                     job.Title = tags.Title;
                             }
@@ -963,7 +966,7 @@ internal sealed class MainWindow : Form
                         else
                         {
                             job.State = JobState.Failed;
-                            job.Detail = $"{Tools.Label(job.Options.Engine)} exited with code {code}. Select Activity for details.";
+                            job.Detail = ExplainFailure(job, code);
                             failed++;
                         }
                     }
@@ -1122,6 +1125,30 @@ internal sealed class MainWindow : Form
         counter.Text = $"{jobs.Count(job => job.State == JobState.Queued)} queued · {jobs.Count(job => job.State == JobState.Complete)} done";
     }
 
+    internal static string ExplainFailure(DownloadJob job, int code)
+    {
+        string log = string.Join("\n", job.Activity).ToLowerInvariant();
+        if (log.Contains("429") || log.Contains("rate limit") || log.Contains("too many requests"))
+            return "The service is limiting requests. Wait before retrying.";
+        if (log.Contains("ffmpeg not found") || log.Contains("ffprobe and ffmpeg not found") || log.Contains("ffmpeg is not installed"))
+            return "Audio conversion needs FFmpeg and FFprobe. Install them in Settings → Set up tools.";
+        if (log.Contains("unrecognized arguments") || log.Contains("invalid choice") || log.Contains("usage: spotdl"))
+            return "The downloader rejected an option. Check the tool version and try the default download options.";
+        if (log.Contains("permission denied") || log.Contains("access is denied"))
+            return "Access denied. Check the tool path and choose a writable save folder.";
+        if (log.Contains("private playlist") || log.Contains("private video") || log.Contains("sign in"))
+            return "The provider requires access to this media. Check whether the link is public.";
+        if (log.Contains("timed out") || log.Contains("connectionerror"))
+            return "The provider did not respond. Check your connection and retry.";
+        if (log.Contains("no results") || log.Contains("lookuperror"))
+            return "No matching audio was found. Try another audio provider in Download options.";
+        if (job.Options.Engine == DownloadEngine.Music && (log.Contains("403") || log.Contains("401")))
+            return "A music service refused access. Check that the link is public and update spotDL.";
+        return job.Options.Playlist
+            ? "Some playlist entries may be unavailable. Check the saved files and Activity before retrying."
+            : $"{Tools.Label(job.Options.Engine)} failed (code {code}). Open Activity for technical details.";
+    }
+
     private void ShowActivity()
     {
         if (Selected is not DownloadJob job)
@@ -1133,7 +1160,7 @@ internal sealed class MainWindow : Form
         var text = Ui.Input("Download activity", multiline: true);
         text.Dock = DockStyle.Fill;
         text.ReadOnly = true;
-        text.Text = string.IsNullOrEmpty(activity) ? job.Detail : job.Detail + Environment.NewLine + Environment.NewLine + activity;
+        text.Text = string.IsNullOrEmpty(activity) ? job.Detail : job.Detail + Environment.NewLine + Environment.NewLine + "Technical details" + Environment.NewLine + activity;
         viewer.Controls.Add(text);
         viewer.ShowDialog(this);
     }

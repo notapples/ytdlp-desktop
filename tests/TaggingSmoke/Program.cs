@@ -29,6 +29,29 @@ string? videoId = Tools.YouTubeVideoId(new Uri(radio));
 if (videoId != "RctnuYJ0vuE" || Tools.YouTubeVideoId(new Uri("https://www.youtube.com/playlist?list=RD123")) is not null)
     throw new InvalidOperationException("Could not identify a single YouTube video in a radio link.");
 
+if (Tools.IsPlaylist(new Uri(radio))
+    || !Tools.IsPlaylist(new Uri("https://www.youtube.com/playlist?list=PL123"))
+    || !Tools.IsPlaylist(new Uri("https://music.youtube.com/watch?v=abcdefghijk&list=PL123"))
+    || Tools.IsPlaylist(new Uri("https://example.org/playlist?list=PL123")))
+    throw new InvalidOperationException("Playlist detection changed.");
+if (Tools.SpotifyQuery(new Uri("https://open.spotify.com/intl-us/track/abc123?si=share")) != "https://open.spotify.com/track/abc123")
+    throw new InvalidOperationException("Spotify shared URL normalization failed.");
+var spotStart = new ProcessStartInfo();
+Tools.AddSpotifyQuery(spotStart, new Uri("https://open.spotify.com/playlist/abc?si=123"));
+if (!spotStart.ArgumentList.SequenceEqual(new[] { "download", "https://open.spotify.com/playlist/abc" }))
+    throw new InvalidOperationException("spotDL positional arguments are out of order.");
+var musicFailure = new DownloadJob(new Uri("https://open.spotify.com/track/abc123"),
+    new DownloadOptions(DownloadEngine.Music, ".", "MP3"));
+musicFailure.AppendActivity("HTTP Error 429: Too Many Requests");
+if (!MainWindow.ExplainFailure(musicFailure, 1).Contains("Wait"))
+    throw new InvalidOperationException("Missing rate limit guidance.");
+var mp3Start = new ProcessStartInfo();
+Tools.AddVideoArguments(mp3Start, new DownloadOptions(DownloadEngine.Video, ".", "MP3")
+    { Playlist = true, Audio = true, Container = "mp3" });
+foreach (string flag in new[] { "--yes-playlist", "--embed-thumbnail", "--embed-metadata", "--extract-audio" })
+    if (!mp3Start.ArgumentList.Contains(flag))
+        throw new InvalidOperationException("Missing MP3 argument " + flag);
+
 const string catalog = """
     {"id":"abcdefghijk","track":"Example Song","artists":["Example Artist"],"album":"Example Album",
     "thumbnails":[{"width":1200,"height":1200,"url":"https://example.com/untrusted"},
@@ -134,6 +157,16 @@ try
         if (note is not null || before != AudioHash())
             throw new InvalidOperationException($"{format}: missing cover or changed audio packets");
 
+        if (format == "mp3")
+        {
+            string songJson = JsonSerializer.Serialize(new { filepath = file, id = "abc123def45",
+                title = "Track Artist — Test Song café (Official Audio) [HD]", uploader = "Random channel" });
+            await Tools.FinishSongAsync(songJson, new DownloadOptions(DownloadEngine.Video, work.FullName, "MP3")
+                { Container = "mp3", Audio = true }, Console.WriteLine, CancellationToken.None);
+            file = Path.Combine(work.FullName, "Test Song café.mp3");
+            if (!File.Exists(file) || before != AudioHash())
+                throw new InvalidOperationException("Auto naming failed or changed the audio.");
+        }
         using var probe = JsonDocument.Parse(await RunAsync("ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", file));
         var streams = probe.RootElement.GetProperty("streams").EnumerateArray().ToArray();
         var audio = streams.Single(stream => stream.GetProperty("codec_type").GetString() == "audio");
