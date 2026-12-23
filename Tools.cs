@@ -82,6 +82,12 @@ internal static class Tools
         Action<string> report, CancellationToken token)
     {
         var start = CreateEngineProcess(options.Engine, options.Folder);
+        bool finishSongs = AddDownloadArguments(start, url, options);
+        return await RunDownloadAsync(start, options, finishSongs, report, token);
+    }
+
+    internal static bool AddDownloadArguments(ProcessStartInfo start, Uri url, DownloadOptions options)
+    {
         switch (options.Engine)
         {
             case DownloadEngine.Live:
@@ -116,14 +122,24 @@ internal static class Tools
                 AddVideoArguments(start, options);
                 break;
         }
+        bool finishSongs = options.Engine == DownloadEngine.Video && options.Audio && options.Tags is null && IsYouTube(url);
+        if (finishSongs)
+            AddOption(start, "--print", "after_move:DESKTOP_SONG|%(.{filepath,id,title,track,artist,artists,creator,uploader,album,album_artist,album_artists,track_number,release_year,release_date,genre,genres})j");
+
+        // Everything following the option terminator is interpreted as a URL.
         if (options.Engine != DownloadEngine.Music)
         {
             start.ArgumentList.Add("--");
             start.ArgumentList.Add(options.Tags is not null ? SingleTrackUrl(url).AbsoluteUri : url.AbsoluteUri);
         }
-        if (options.Engine == DownloadEngine.Video && options.Audio && options.Tags is null && IsYouTube(url))
+        return finishSongs;
+    }
+
+    internal static async Task<int> RunDownloadAsync(ProcessStartInfo start, DownloadOptions options,
+        bool finishSongs, Action<string> report, CancellationToken token)
+    {
+        if (finishSongs)
         {
-            AddOption(start, "--print", "after_move:DESKTOP_SONG|%(.{filepath,id,title,track,artist,artists,creator,uploader,album,album_artist,album_artists,track_number,release_year,release_date,genre,genres})j");
             return await RunAsync(start, report, token, readOutput: async stream =>
             {
                 using var reader = new StreamReader(stream, Encoding.UTF8, true, 4096, leaveOpen: true);

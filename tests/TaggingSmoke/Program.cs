@@ -85,8 +85,30 @@ musicFailure.AppendActivity("HTTP Error 429: Too Many Requests");
 if (!MainWindow.ExplainFailure(musicFailure, 1).Contains("Wait"))
     throw new InvalidOperationException("Missing rate limit guidance.");
 var mp3Start = new ProcessStartInfo();
-Tools.AddVideoArguments(mp3Start, new DownloadOptions(DownloadEngine.Video, ".", "MP3")
-    { Playlist = true, Audio = true, Container = "mp3" });
+var audioOptions = new DownloadOptions(DownloadEngine.Video, ".", "MP3")
+    { Playlist = true, Audio = true, Container = "mp3" };
+var listUri = new Uri("https://www.youtube.com/playlist?list=PL123");
+Tools.AddDownloadArguments(mp3Start, listUri, audioOptions);
+var sampleUri = new Uri("https://youtube.com/watch?v=TpJ5mU_82-w");
+foreach (var (link, options, expectSong) in new[]
+{
+    (sampleUri, audioOptions with { Playlist = false }, true),
+    (listUri, audioOptions, true),
+    (sampleUri, audioOptions with { Audio = false, Container = "mp4" }, false),
+    (sampleUri, audioOptions with { Playlist = false, Tags = new MusicTags("Game Over VIP") }, false),
+    (new Uri("https://example.org/video"), audioOptions, false),
+    (new Uri("https://example.org/photos"), new DownloadOptions(DownloadEngine.Gallery, ".", "Gallery"), false)
+})
+{
+    var command = new ProcessStartInfo();
+    bool finish = Tools.AddDownloadArguments(command, link, options);
+    var argv = command.ArgumentList.ToArray();
+    int marker = Array.FindIndex(argv, x => x.StartsWith("after_move:DESKTOP_SONG|", StringComparison.Ordinal));
+    if (Array.IndexOf(argv, "--") != argv.Length - 2 || !Uri.TryCreate(argv[^1], UriKind.Absolute, out _)
+        || (options.Tags is null && argv[^1] != link.AbsoluteUri) || finish != expectSong
+        || (marker >= 0) != expectSong || (finish && (marker < 1 || argv[marker - 1] != "--print")))
+        throw new InvalidOperationException("Malformed downloader arguments: " + string.Join(" ", argv));
+}
 foreach (string flag in new[] { "--yes-playlist", "--embed-thumbnail", "--embed-metadata", "--extract-audio" })
     if (!mp3Start.ArgumentList.Contains(flag))
         throw new InvalidOperationException("Missing MP3 argument " + flag);
@@ -181,6 +203,41 @@ try
         using var drawing = Graphics.FromImage(image);
         drawing.Clear(Color.MediumAquamarine);
         image.Save(cover, ImageFormat.Png);
+    }
+    if (Environment.GetEnvironmentVariable("YTDLP_TEST_REAL_CLI") == "1")
+    {
+        string root = Directory.CreateDirectory(Path.Combine(work.FullName, "Audio fixture")).FullName;
+        string sourceAudio = Path.Combine(root, "source.wav");
+        await RunAsync("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=duration=1", sourceAudio);
+        string info = Path.Combine(root, "entry.info.json");
+        File.WriteAllText(info, JsonSerializer.Serialize(new {
+            id = "TpJ5mU_82-w", title = "Example Artist - Game Over VIP (Official Audio)",
+            url = new Uri(sourceAudio).AbsoluteUri, ext = "wav", vcodec = "none", acodec = "pcm_s16le",
+            thumbnail = new Uri(cover).AbsoluteUri, extractor = "generic", extractor_key = "Generic",
+            webpage_url = sampleUri.AbsoluteUri
+        }));
+        var single = audioOptions with { Folder = root, Playlist = false };
+        var cli = Tools.CreateEngineProcess(DownloadEngine.Video, root);
+        bool finish = Tools.AddDownloadArguments(cli, sampleUri, single);
+        // Replace only the positional input with a local fixture. Never contact YouTube in CI.
+        cli.ArgumentList.RemoveAt(cli.ArgumentList.Count - 1);
+        cli.ArgumentList.RemoveAt(cli.ArgumentList.Count - 1);
+        cli.ArgumentList.Add("--enable-file-urls");
+        cli.ArgumentList.Add("--load-info-json");
+        cli.ArgumentList.Add(info);
+        var log = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        int exit = await Tools.RunDownloadAsync(cli, single, finish, log.Enqueue, timeout.Token);
+        string final = Path.Combine(root, "Game Over VIP.mp3");
+        if (exit != 0 || !File.Exists(final) || log.LastOrDefault(x => x.StartsWith("DESKTOP_FILE|")) !=
+            "DESKTOP_FILE|" + JsonSerializer.Serialize(final) || log.Any(x => x.Contains("not a valid URL")))
+            throw new InvalidOperationException("yt-dlp processing failed: " + string.Join(Environment.NewLine, log));
+        using var check = JsonDocument.Parse(await RunAsync("ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", final));
+        var fields = check.RootElement.GetProperty("format").GetProperty("tags");
+        if (fields.GetProperty("title").GetString() != "Game Over VIP" || fields.GetProperty("artist").GetString() != "Example Artist"
+            || !check.RootElement.GetProperty("streams").EnumerateArray().Any(x => x.GetProperty("disposition").GetProperty("attached_pic").GetInt32() == 1))
+            throw new InvalidOperationException("Expected song tags and embedded artwork.");
+        Console.WriteLine("Real yt-dlp fixture passed: exit 0, clean filename, final path, artist, title and cover.");
     }
     var tags = new MusicTags("Test Song café", "Track Artist", "Album Artist", "Test Album", "7", "2025",
         "Jazz", new CoverChoice(LocalPath: cover));
