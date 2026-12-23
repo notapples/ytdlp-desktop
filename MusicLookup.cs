@@ -61,17 +61,24 @@ internal static class MusicLookup
         string track = Read(source, "track");
         string title = Read(source, "title");
         string artist = First(Read(source, "artist"), First(Read(source, "artists"), Read(source, "creator")));
-        if (artist.Length == 0 && track.Length == 0)
+        if (track.Length == 0 || artist.Length == 0)
         {
-            int separator = title.IndexOf(" - ", StringComparison.Ordinal);
-            if (separator > 0)
+            var split = Regex.Match(title, @"^(.+?)\s+[-–—]\s+(.+)$");
+            if (split.Success)
             {
-                artist = title[..separator].Trim();
-                track = title[(separator + 3)..].Trim();
+                string left = split.Groups[1].Value.Trim();
+                string right = split.Groups[2].Value.Trim();
+                if (artist.Length == 0 && (track.Length == 0 || right.StartsWith(track, StringComparison.OrdinalIgnoreCase)))
+                    artist = left;
+                if (track.Length == 0 && left.Equals(artist, StringComparison.OrdinalIgnoreCase))
+                    track = right;
             }
         }
+        if (artist.Length == 0 && Read(source, "uploader") is string uploader
+            && uploader.EndsWith(" - Topic", StringComparison.OrdinalIgnoreCase))
+            artist = uploader[..^8].Trim();
         track = Regex.Replace(First(track, title),
-            @"\s*[\[(](official (music )?(video|audio)|lyrics?|lyric video|visuali[sz]er|hd|4k|full)[\])]\s*$",
+            @"(?:\s*[\[(](official (music )?(video|audio)|lyrics?|lyric video|visuali[sz]er|hd|4k|full)[\])])+\s*$",
             "", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
         return new MusicTags(track, artist, First(Read(source, "album_artist"), Read(source, "album_artists")), Read(source, "album"),
             Read(source, "track_number"), First(Year(Read(source, "release_year")), Year(Read(source, "release_date"))),
