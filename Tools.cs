@@ -110,7 +110,7 @@ internal static class Tools
                 start.ArgumentList.Add("--no-input");
                 if (options.GalleryRange is string range)
                     AddOption(start, "--range", range);
-                if (options.Metadata || options.Container == "mp3")
+                if (options.Metadata)
                     start.ArgumentList.Add("--write-metadata");
                 break;
             default:
@@ -396,7 +396,7 @@ internal static class Tools
             start.ArgumentList.Add("--write-thumbnail");
         if (options.Cover || options.Container == "mp3")
             start.ArgumentList.Add("--embed-thumbnail");
-        if (options.Metadata)
+        if (options.Metadata || options.Container == "mp3")
             start.ArgumentList.Add("--embed-metadata");
     }
 
