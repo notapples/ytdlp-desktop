@@ -1150,6 +1150,8 @@ internal sealed class MainWindow : Form
     internal static string ExplainFailure(DownloadJob job, int code)
     {
         string log = string.Join("\n", job.Activity).ToLowerInvariant();
+        if (log.Contains("'--print' is not a valid url") || (log.Contains("after_move:desktop_song|") && log.Contains("not a valid url")))
+            return "The app passed a download option as a link. Check your folder for saved audio and update the app before retrying.";
         if (log.Contains("429") || log.Contains("rate limit") || log.Contains("too many requests"))
             return "The service is limiting requests. Wait before retrying.";
         if (log.Contains("ffmpeg not found") || log.Contains("ffprobe and ffmpeg not found") || log.Contains("ffmpeg is not installed"))
