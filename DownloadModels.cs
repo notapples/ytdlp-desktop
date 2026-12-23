@@ -85,6 +85,8 @@ internal sealed record DesktopSettings(string Folder, int Format, int Quality, b
     public int AriaConnections { get; init; }
     public bool GalleryMetadata { get; init; }
     public bool RemuxRecording { get; init; }
+    public int SimultaneousDownloads { get; init; } = 5;
+    public int DownloadLimit() => Math.Clamp(SimultaneousDownloads, 1, 10);
     public bool CheckUpdatesOnStartup { get; init; }
     public string? PlaylistItems { get; init; }
     public string? GalleryRange { get; init; }
@@ -119,6 +121,40 @@ internal sealed record DesktopSettings(string Folder, int Format, int Quality, b
         {
             try { File.Delete(staging); }
             catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+        }
+    }
+}
+
+internal static class DownloadQueue
+{
+    // Keep claims and UI updates on the caller's synchronization context.
+    // Only the external processes run concurrently.
+    internal static async Task RunAsync(List<DownloadJob> jobs, int limit, Func<DownloadJob, bool> ready,
+        Func<DownloadJob, Task> execute, CancellationToken token)
+    {
+        var pending = new List<Task>();
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                pending.RemoveAll(task => task.IsCompletedSuccessfully);
+                if (pending.Count < Math.Clamp(limit, 1, 10)
+                    && jobs.FirstOrDefault(job => job.State == JobState.Queued && ready(job)) is { } next)
+                {
+                    next.State = JobState.Downloading;
+                    pending.Add(execute(next));
+                    continue;
+                }
+                if (pending.Count == 0)
+                    break;
+                var finished = await Task.WhenAny(pending);
+                pending.Remove(finished);
+                await finished;
+            }
+        }
+        finally
+        {
+            await Task.WhenAll(pending);
         }
     }
 }

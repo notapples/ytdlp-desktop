@@ -70,12 +70,10 @@ internal sealed class MainWindow : Form
     private readonly List<DownloadJob> jobs = [];
     private readonly Dictionary<DownloadEngine, FormatPreference> profiles;
     private readonly System.Windows.Forms.Timer outputTimer = new() { Interval = 220 };
-    private readonly MessageBuffer output = new();
+    private readonly Dictionary<DownloadJob, MessageBuffer> active = new();
     private DesktopSettings settings;
     private DownloadEngine currentEngine = DownloadEngine.Video;
     private CancellationTokenSource? operation;
-    private DownloadJob? running;
-    private int runningRow = -1;
     private bool updatingControls;
     private bool closeRequested;
     private AppRelease? availableUpdate;
@@ -156,7 +154,7 @@ internal sealed class MainWindow : Form
         add.Click += async (_, _) => await AddAndMaybeStartAsync(false);
         download.Click += async (_, _) => await AddAndMaybeStartAsync(true);
         start.Click += async (_, _) => await RunQueueAsync();
-        stop.Click += (_, _) => { operation?.Cancel(); Say("Stopping the active download…"); RefreshButtons(); };
+        stop.Click += (_, _) => { operation?.Cancel(); Say("Stopping active downloads…"); RefreshButtons(); };
         retry.Click += async (_, _) =>
         {
             if (Selected is not DownloadJob job || !CanRetry(job))
@@ -178,7 +176,7 @@ internal sealed class MainWindow : Form
         };
         remove.Click += (_, _) =>
         {
-            if (Selected is DownloadJob job && job != running)
+            if (Selected is DownloadJob job && !active.ContainsKey(job))
             {
                 jobs.Remove(job);
                 RefreshQueue();
@@ -200,7 +198,11 @@ internal sealed class MainWindow : Form
             editor.ShowDialog(this);
         };
         updates.Click += (_, _) => OpenUpdates();
-        outputTimer.Tick += (_, _) => DrainOutput();
+        outputTimer.Tick += (_, _) =>
+        {
+            foreach (var (job, buffer) in active)
+                DrainOutput(job, buffer);
+        };
         Disposed += ReleaseResources;
         void ReleaseResources(object? sender, EventArgs e)
         {
@@ -264,6 +266,24 @@ internal sealed class MainWindow : Form
                 SaveSettings();
             }
         });
+        var limits = new ToolStripMenuItem($"Simultaneous downloads · {settings.DownloadLimit()}");
+        limits.DropDown.BackColor = Ui.Surface;
+        limits.DropDown.ForeColor = Ui.Ink;
+        foreach (int count in Enumerable.Range(1, 10))
+        {
+            var item = new ToolStripMenuItem(count == 5 ? "5 (default)" : count.ToString())
+                { Checked = count == settings.DownloadLimit(), ForeColor = Ui.Ink, BackColor = Ui.Surface };
+            item.Click += (_, _) =>
+            {
+                settings = settings with { SimultaneousDownloads = count };
+                foreach (ToolStripMenuItem choice in limits.DropDownItems)
+                    choice.Checked = choice == item;
+                limits.Text = $"Simultaneous downloads · {count}";
+                SaveSettings();
+            };
+            limits.DropDownItems.Add(item);
+        }
+        menu.Items.Add(limits);
         menu.Items.Add("Set up tools", null, (_, _) => ShowToolSetup());
         menu.Items.Add("Tool paths", null, (_, _) =>
         {
@@ -895,20 +915,20 @@ internal sealed class MainWindow : Form
         outputTimer.Start();
         try
         {
-            while (!cancellation.IsCancellationRequested
-                && jobs.FindIndex(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine)
-                    && (only is null || job == only)) is int index && index >= 0)
+            await DownloadQueue.RunAsync(jobs, settings.DownloadLimit(), job =>
+                (only is null || job == only) && Tools.IsReady(job.Options.Engine)
+                && !active.Keys.Any(other => other.Uri == job.Uri ||
+                    (Tools.YouTubeVideoId(job.Uri) is string id && Tools.YouTubeVideoId(other.Uri) == id)),
+                async job =>
             {
-                var job = jobs[index];
-                running = job;
-                job.State = JobState.Downloading;
+                var output = new MessageBuffer();
+                active.Add(job, output);
                 job.Detail = "Reading the link…";
                 job.ClearActivity();
                 job.Percent = 0;
                 job.FilePath = null;
                 job.MediaId = null;
-                queue.CurrentCell = queue.Rows[index].Cells[0];
-                ChangedJob();
+                ChangedJob(job);
                 try
                 {
                     if (job.Options.Engine == DownloadEngine.Live)
@@ -920,7 +940,7 @@ internal sealed class MainWindow : Form
                             Directory.CreateDirectory(job.Options.Folder);
                             await LiveStreams.RecordAsync(job.Uri, job.Options, output.Add, cancellation.Token);
                         }
-                        DrainOutput();
+                        DrainOutput(job, output);
                         job.State = JobState.Complete;
                         if (job.Options.WatchLive)
                             job.Detail = "Stream ended. VLC can finish playing buffered media.";
@@ -935,7 +955,7 @@ internal sealed class MainWindow : Form
                             : MusicTagWriter.FindAudio(null, job.Options.Folder, job.Options.Container, videoId);
                         int code = existingAudio is null
                             ? await Tools.DownloadMediaAsync(job.Uri, job.Options, output.Add, cancellation.Token) : 0;
-                        DrainOutput();
+                        DrainOutput(job, output);
                         if (code == 0)
                         {
                             string? tagNote = null;
@@ -951,7 +971,7 @@ internal sealed class MainWindow : Form
                                 job.FilePath = audio;
                                 Say("Embedding music tags and artwork…");
                                 tagNote = await MusicTagWriter.WriteAsync(audio, job.Options.Folder, tags, output.Add, cancellation.Token);
-                                DrainOutput();
+                                DrainOutput(job, output);
                                 job.FilePath = MusicTagWriter.RenameAudio(audio,
                                     Tools.IsYouTube(job.Uri) ? tags with { Artist = "" } : tags, mediaId);
                                 if (tags.Title.Length > 0)
@@ -973,7 +993,7 @@ internal sealed class MainWindow : Form
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
                 {
-                    DrainOutput();
+                    DrainOutput(job, output);
                     job.State = JobState.Stopped;
                     job.Detail = job.Options.Engine == DownloadEngine.Live
                         ? job.Options.WatchLive ? "VLC playback stopped."
@@ -982,16 +1002,20 @@ internal sealed class MainWindow : Form
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception)
                 {
-                    DrainOutput();
+                    DrainOutput(job, output);
                     job.State = JobState.Failed;
                     job.Detail = exception.Message;
                     job.AppendActivity(exception.Message);
                     failed++;
                 }
-                ChangedJob();
-                if (job.Options.Engine == DownloadEngine.Live && !job.Options.WatchLive)
-                    SaveRecordingHistory();
-            }
+                finally
+                {
+                    active.Remove(job);
+                    ChangedJob(job);
+                    if (job.Options.Engine == DownloadEngine.Live && !job.Options.WatchLive)
+                        SaveRecordingHistory();
+                }
+            }, cancellation.Token);
             if (only is not null)
             {
                 Say(only.Detail, only.State == JobState.Failed);
@@ -1000,8 +1024,7 @@ internal sealed class MainWindow : Form
             string[] missing = jobs.Where(job => job.State == JobState.Queued && !Tools.IsReady(job.Options.Engine))
                 .Select(job => Tools.Label(job.Options.Engine)).Distinct().ToArray();
             if (cancellation.IsCancellationRequested)
-                Say(running is { Options.Engine: DownloadEngine.Live } live ? live.Detail
-                    : "Queue paused. Use Start queue for the remaining links, or Retry for the stopped download.");
+                Say("Queue paused. Start queue resumes waiting links. Use Retry for stopped downloads.");
             else if (missing.Length > 0)
                 Say($"Some links are waiting for {string.Join(", ", missing)}. Open Tool paths.", bad: true);
             else
@@ -1010,7 +1033,7 @@ internal sealed class MainWindow : Form
         finally
         {
             outputTimer.Stop();
-            running = null;
+            active.Clear();
             operation = null;
             RefreshButtons();
             if (closeRequested)
@@ -1018,10 +1041,8 @@ internal sealed class MainWindow : Form
         }
     }
 
-    private void DrainOutput()
+    private void DrainOutput(DownloadJob job, MessageBuffer output)
     {
-        if (running is not DownloadJob job)
-            return;
         var messages = output.Take();
         foreach (string line in messages.Log)
             job.AppendActivity(line);
@@ -1045,7 +1066,7 @@ internal sealed class MainWindow : Form
         }
         if (messages.Title is not null || messages.Progress is not null || messages.Log.Length > 0)
         {
-            InvalidateJob();
+            InvalidateJob(job);
             Say($"{job.Title} · {job.Detail}");
         }
     }
@@ -1074,17 +1095,16 @@ internal sealed class MainWindow : Form
         _ => job.State.ToString()
     };
 
-    private void InvalidateJob()
+    private void InvalidateJob(DownloadJob job)
     {
-        if ((uint)runningRow < (uint)queue.RowCount && jobs[runningRow] == running)
-            queue.InvalidateRow(runningRow);
-        else if (running is not null && (runningRow = jobs.IndexOf(running)) >= 0)
-            queue.InvalidateRow(runningRow);
+        int row = jobs.IndexOf(job);
+        if ((uint)row < (uint)queue.RowCount)
+            queue.InvalidateRow(row);
     }
 
-    private void ChangedJob()
+    private void ChangedJob(DownloadJob job)
     {
-        InvalidateJob();
+        InvalidateJob(job);
         RefreshButtons();
     }
 
@@ -1113,16 +1133,18 @@ internal sealed class MainWindow : Form
         if (Selected is DownloadJob selected)
         {
             retry.Enabled = readyToStart && CanRetry(selected) && Tools.IsReady(selected.Options.Engine);
-            remove.Enabled = selected != running;
+            remove.Enabled = !active.ContainsKey(selected);
             open.Enabled = selected.Options.Engine == DownloadEngine.Live
-                ? selected != running && HasFile(selected) : selected.State == JobState.Complete;
+                ? !active.ContainsKey(selected) && HasFile(selected) : selected.State == JobState.Complete;
         }
         else
             retry.Enabled = open.Enabled = remove.Enabled = false;
         details.Enabled = Selected is not null;
         clear.Enabled = jobs.Any(job => job.State == JobState.Complete);
         empty.Visible = jobs.Count == 0;
-        counter.Text = $"{jobs.Count(job => job.State == JobState.Queued)} queued · {jobs.Count(job => job.State == JobState.Complete)} done";
+        counter.Text = active.Count > 0
+            ? $"{active.Count} active · {jobs.Count(job => job.State == JobState.Queued)} queued"
+            : $"{jobs.Count(job => job.State == JobState.Queued)} queued · {jobs.Count(job => job.State == JobState.Complete)} done";
     }
 
     internal static string ExplainFailure(DownloadJob job, int code)

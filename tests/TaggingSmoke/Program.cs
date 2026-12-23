@@ -18,6 +18,45 @@ if (args.Contains("--play-and-exit") && Environment.GetEnvironmentVariable("YTDL
 if (!args.Contains("--streamlink"))
     OptionsSmoke.Verify();
 
+await VerifyConcurrencyAsync();
+
+static async Task VerifyConcurrencyAsync()
+{
+    var defaults = new DesktopSettings(".", 1, 0, false, false, "en.*", false, false);
+    if (defaults.DownloadLimit() != 5 || (defaults with { SimultaneousDownloads = 99 }).DownloadLimit() != 10
+        || (defaults with { SimultaneousDownloads = 0 }).DownloadLimit() != 1)
+        throw new InvalidOperationException("Invalid queue settings.");
+    foreach (int limit in new[] { 1, 5, 10 })
+    foreach (bool stopEarly in new[] { false, true })
+    {
+        var batch = Enumerable.Range(0, 65).Select(i => new DownloadJob(new Uri($"https://example.org/{i}"),
+            new DownloadOptions(DownloadEngine.Video, ".", "MP3"))).ToList();
+        using var stop = new CancellationTokenSource();
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int running = 0, started = 0;
+        var run = DownloadQueue.RunAsync(batch, limit, _ => true, async job =>
+        {
+            Interlocked.Increment(ref started);
+            if (Interlocked.Increment(ref running) > limit)
+                throw new InvalidOperationException("Too many active downloads.");
+            await gate.Task;
+            await Task.Yield();
+            job.State = stop.IsCancellationRequested ? JobState.Stopped :
+                job == batch[0] ? JobState.Failed : JobState.Complete;
+            Interlocked.Decrement(ref running);
+        }, stop.Token);
+        if (started != limit) throw new InvalidOperationException("Queue did not fill all slots.");
+        if (stopEarly) stop.Cancel();
+        gate.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(15));
+        if (running != 0 || started != (stopEarly ? limit : 65)
+            || batch.Count(j => j.State == JobState.Queued) != (stopEarly ? 65 - limit : 0)
+            || batch.Count(j => j.State == JobState.Complete) != (stopEarly ? 0 : 64))
+            throw new InvalidOperationException("Queue lost, repeated or incorrectly stopped work.");
+    }
+    Console.WriteLine("65-job queue: concurrency, failure recovery and cancellation passed at 1, 5 and 10.");
+}
+
 const string source = """
     {"title":"Example Artist - Example Song (Official Audio)","release_date":"20250401"}
     """;
