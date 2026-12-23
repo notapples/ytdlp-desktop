@@ -29,6 +29,25 @@ string? videoId = Tools.YouTubeVideoId(new Uri(radio));
 if (videoId != "RctnuYJ0vuE" || Tools.YouTubeVideoId(new Uri("https://www.youtube.com/playlist?list=RD123")) is not null)
     throw new InvalidOperationException("Could not identify a single YouTube video in a radio link.");
 
+if (Tools.IsPlaylist(new Uri(radio))
+    || !Tools.IsPlaylist(new Uri("https://www.youtube.com/playlist?list=PL123"))
+    || !Tools.IsPlaylist(new Uri("https://music.youtube.com/watch?v=abcdefghijk&list=PL123"))
+    || Tools.IsPlaylist(new Uri("https://example.org/playlist?list=PL123")))
+    throw new InvalidOperationException("Playlist detection changed.");
+if (Tools.SpotifyQuery(new Uri("https://open.spotify.com/intl-us/track/abc123?si=share")) != "https://open.spotify.com/track/abc123")
+    throw new InvalidOperationException("Spotify shared URL normalization failed.");
+var musicFailure = new DownloadJob(new Uri("https://open.spotify.com/track/abc123"),
+    new DownloadOptions(DownloadEngine.Music, ".", "MP3"));
+musicFailure.AppendActivity("HTTP Error 429: Too Many Requests");
+if (!MainWindow.ExplainFailure(musicFailure, 1).Contains("Wait"))
+    throw new InvalidOperationException("Missing rate limit guidance.");
+var mp3Start = new ProcessStartInfo();
+Tools.AddVideoArguments(mp3Start, new DownloadOptions(DownloadEngine.Video, ".", "MP3")
+    { Playlist = true, Audio = true, Container = "mp3" });
+foreach (string flag in new[] { "--yes-playlist", "--embed-thumbnail", "--embed-metadata", "--extract-audio" })
+    if (!mp3Start.ArgumentList.Contains(flag))
+        throw new InvalidOperationException("Missing MP3 argument " + flag);
+
 const string catalog = """
     {"id":"abcdefghijk","track":"Example Song","artists":["Example Artist"],"album":"Example Album",
     "thumbnails":[{"width":1200,"height":1200,"url":"https://example.com/untrusted"},
