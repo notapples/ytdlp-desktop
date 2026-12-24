@@ -1,6 +1,12 @@
 # yt-dlp Desktop
 
-An all-in-one Windows downloader that wraps **yt-dlp**, **spotDL**, **gallery-dl**, and **Streamlink** behind buttons — no command line. Paste a link, pick a format, download. FFmpeg, FFprobe, and Deno are detected and managed as supporting tools.
+yt-dlp Desktop is a **Windows GUI for yt-dlp**. Download videos and playlists, extract audio with cover art, or save just the first minute of a video without typing commands. Paste one link per line, pick a format and download now or queue a batch.
+
+[Download for Windows 10 or 11 (x64)](https://github.com/notapples/ytdlp-desktop/releases/latest) · [Set up tools](#get-started) · [Download a clip](#download-a-clip) · [FAQ](#frequently-asked-questions)
+
+The same interface supports **spotDL** for Spotify links, **gallery-dl** for image galleries and **Streamlink** for recording livestreams. Setup can also install FFmpeg, FFprobe and Deno.
+
+> **New in the source build on `main`** — You can optionally download and install **spotDL** and **Streamlink** with one click after selecting either or both in **Settings → Set up tools**. Both start unchecked. Use **Download selected** (the label changes if you select all missing tools). **Version 0.7.8** only detects these two engines. In that release, install them separately and use **Settings → Tool paths**.
 
 > **Want a Mac or Linux version?** yt-dlp Desktop currently runs only on Windows. [Request macOS support](https://github.com/notapples/ytdlp-desktop/issues/new?title=Request%20macOS%20support&body=I%27d%20use%20yt-dlp%20Desktop%20on%20macOS.%0A%0AmacOS%20version%20%28optional%29%3A%20) or [request Linux support](https://github.com/notapples/ytdlp-desktop/issues/new?title=Request%20Linux%20support&body=I%27d%20use%20yt-dlp%20Desktop%20on%20Linux.%0A%0ADistribution%20and%20version%20%28optional%29%3A%20). If someone has already [requested your platform](https://github.com/notapples/ytdlp-desktop/issues), add a 👍 to their request.
 
@@ -91,6 +97,24 @@ Tool paths and preferences are saved under `%LOCALAPPDATA%\YtDlpDesktop`. The qu
 
 Upstream downloads: [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases), [spotDL](https://github.com/spotDL/spotify-downloader/releases), [gallery-dl](https://codeberg.org/mikf/gallery-dl/releases), [FFmpeg and FFprobe](https://ffmpeg.org/download.html), [Deno](https://github.com/denoland/deno/releases).
 
+## Frequently asked questions
+
+### How can I download only part of a video without the command line?
+
+Choose **Clip…**, enter a start and end time such as `1:30` and `2:15`, then choose **Use clip**. [Clip downloads](#download-a-clip) need FFmpeg and FFprobe. Some sites transfer more than the requested range.
+
+### Can I save audio with the artist, album and cover art?
+
+Choose an audio format such as MP3 and enable **Review music tags**. Check the suggested recording and select artwork or supply your own image. [Tag review](#music-tags) handles one track per link.
+
+### Do I need spotDL or Streamlink for ordinary video downloads?
+
+No. Use yt-dlp for supported videos and playlists. spotDL uses Spotify metadata to find a match on an audio provider, so the recording can differ. For livestreams, choose **Live · Streamlink** and **Find qualities**, then **Record now**. VLC is needed for playback.
+
+### Where do the optional downloads go?
+
+The source build checks pinned SHA-256 hashes before installing [spotDL](https://github.com/spotDL/spotify-downloader/releases) and [Streamlink for Windows](https://github.com/streamlink/windows-builds/releases) under `%LOCALAPPDATA%\YtDlpDesktop\tools`. Keep the portable Streamlink directory together. Setup skips detected tools. Install gallery-dl separately for image galleries.
+
 ## Build from source
 
 Install the .NET 10 SDK on Windows. Run from the repository root.
@@ -101,3 +125,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 ```
 
 The **Windows build** workflow builds a ZIP on pushes to the default branch. To publish a release from GitHub, select **Actions → Windows build → Run workflow**, then enter a new version tag such as `v0.5.0`. Pushing a version tag also publishes a release.
+
+## License
+
+yt-dlp Desktop uses the [MIT License](./LICENSE). Each third-party tool has its own license.
