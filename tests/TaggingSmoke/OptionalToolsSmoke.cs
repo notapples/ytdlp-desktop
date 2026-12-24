@@ -64,10 +64,11 @@ internal static class OptionalToolsSmoke
         }
         finally { Tools.LoadLinks(links); }
 
-        if (Environment.GetEnvironmentVariable("YTDLP_VERIFY_OPTIONAL_TOOLS") != "1") return;
+        bool optional = Environment.GetEnvironmentVariable("YTDLP_VERIFY_OPTIONAL_TOOLS") == "1";
+        bool hostedPush = Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT") == "github-hosted"
+            && Environment.GetEnvironmentVariable("GITHUB_EVENT_NAME") == "push";
+        if (!optional && !hostedPush) return;
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(6));
-        foreach (var package in new[] { ToolInstaller.Media, ToolInstaller.Aria })
-            await ToolInstaller.InstallAsync(package, timeout.Token);
         foreach (var engine in new[] { ToolInstaller.Spot, ToolInstaller.Stream })
         {
             await ToolInstaller.InstallAsync(engine, timeout.Token);
@@ -80,6 +81,9 @@ internal static class OptionalToolsSmoke
             if (check.ExitCode != 0) throw new InvalidOperationException($"{engine.Label} failed to launch.");
             Console.WriteLine($"Verified {engine.Label} at {path}");
         }
+        if (!optional) return;
+        foreach (var package in new[] { ToolInstaller.Media, ToolInstaller.Aria })
+            await ToolInstaller.InstallAsync(package, timeout.Token);
         using var real = new MediaInspection();
         var inspection = await real.ReadAsync(file, Tools.Executable("mediainfo")!);
         if (!inspection.Details.Contains("AUDIO")) throw new InvalidOperationException("MediaInfo missed audio.");
