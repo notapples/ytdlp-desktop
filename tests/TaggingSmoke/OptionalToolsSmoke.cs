@@ -65,9 +65,21 @@ internal static class OptionalToolsSmoke
         finally { Tools.LoadLinks(links); }
 
         if (Environment.GetEnvironmentVariable("YTDLP_VERIFY_OPTIONAL_TOOLS") != "1") return;
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(6));
         foreach (var package in new[] { ToolInstaller.Media, ToolInstaller.Aria })
             await ToolInstaller.InstallAsync(package, timeout.Token);
+        foreach (var engine in new[] { ToolInstaller.Spot, ToolInstaller.Stream })
+        {
+            await ToolInstaller.InstallAsync(engine, timeout.Token);
+            string path = Tools.Executable(engine.Names.Single())
+                ?? throw new InvalidOperationException($"{engine.Label} was not discovered after setup.");
+            var info = new ProcessStartInfo(path) { UseShellExecute = false };
+            info.ArgumentList.Add("--version");
+            using var check = Process.Start(info)!;
+            await check.WaitForExitAsync(timeout.Token);
+            if (check.ExitCode != 0) throw new InvalidOperationException($"{engine.Label} failed to launch.");
+            Console.WriteLine($"Verified {engine.Label} at {path}");
+        }
         using var real = new MediaInspection();
         var inspection = await real.ReadAsync(file, Tools.Executable("mediainfo")!);
         if (!inspection.Details.Contains("AUDIO")) throw new InvalidOperationException("MediaInfo missed audio.");
