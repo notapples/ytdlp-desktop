@@ -14,7 +14,10 @@ internal sealed record DownloadOptions(DownloadEngine Engine, string Folder, str
 {
     public int AriaConnections { get; init; }
     public SegmentProfile? Segments { get; init; }
+    public ClipRange? Clip { get; init; }
+    public string VariantSuffix => Clip?.Suffix ?? Segments?.Suffix ?? "";
     public string Summary => $"{Tools.Label(Engine)} · {FormatLabel}" +
+        (Clip is null ? "" : $" · Clip {Clip.Label}") +
         (Segments is null ? "" : $" · SponsorBlock · {Segments.Label}");
     public string? Container { get; init; }
     public bool Audio { get; init; }

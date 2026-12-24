@@ -16,7 +16,10 @@ if (args.Contains("--play-and-exit") && Environment.GetEnvironmentVariable("YTDL
 }
 
 if (!args.Contains("--streamlink"))
+{
+    ClipSmoke.Verify();
     OptionsSmoke.Verify();
+}
 
 await VerifyConcurrencyAsync();
 

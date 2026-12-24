@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.8
+
+- Added **Clip…** for yt-dlp video and audio downloads. Select the first minute or enter a custom range. Queued clips retain their times on retry.
+
 ## 0.6.2
 
 - Refreshed the Windows interface with a darker palette, rounded cards and controls, and a clearer download form.

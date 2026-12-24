@@ -23,6 +23,12 @@ An all-in-one Windows downloader that wraps **yt-dlp**, **spotDL**, **gallery-dl
 
 **Settings → Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to a missing executable, or keep it on PATH or beside the app.
 
+## Download a clip
+
+Paste a video link and click **Clip…** beside **Add to queue**. Choose **Use clip** for the first minute, or enter start and end times in seconds, M:SS or H:MM:SS. Click **Download now** or **Add to queue**. Choose **Full length** to clear a selection.
+
+The range applies to the next batch of yt-dlp video or audio downloads. Each queued item keeps its range. Clips require FFmpeg and FFprobe, skip SponsorBlock and subtitle files, and use FFmpeg instead of aria2c. Some sources cannot seek or may transfer more data than the selected interval.
+
 ## Update the app
 
 Click **Check for updates** to look up the latest public GitHub release. If a newer Windows build is available, click **Install and restart**. The app checks the ZIP against the release's SHA-256 digest and verifies the version of the executable before replacing it. You can enable **Check for updates when the app opens** to get an **Update available** indicator on startup. Installation always starts from your click. Finish or remove pending downloads before restarting. The updater uses the existing application folder and your saved settings and tool paths.

@@ -214,7 +214,7 @@ internal static class Tools
                 report("Kept original audio tags. " + error.Message);
             }
         }
-        string renamed = MusicTagWriter.RenameAudio(file, tags with { Artist = "" }, id + options.Segments?.Suffix);
+        string renamed = MusicTagWriter.RenameAudio(file, tags with { Artist = "" }, id + options.VariantSuffix);
         report("DESKTOP_FILE|" + JsonSerializer.Serialize(renamed));
     }
 
@@ -345,7 +345,7 @@ internal static class Tools
             "--ignore-config", "--no-cache-dir", "--no-colors", "--encoding", "utf-8",
             "--newline", "--progress", "--no-quiet", "--progress-delta", "0.4",
             "--windows-filenames", "--trim-filenames", "160", "--paths", options.Folder,
-            "--output", $"%(title)s [%(id)s{options.Segments?.Suffix}].%(ext)s",
+            "--output", $"%(title)s [%(id)s{options.VariantSuffix}].%(ext)s",
             "--progress-template", "download:DESKTOP_PROGRESS|%(progress._percent_str)s|%(progress._speed_str)s|%(progress._eta_str)s",
             "--print", "before_dl:DESKTOP_TITLE|%(title)j",
             "--print", "after_move:DESKTOP_FILE|%(filepath)j",
@@ -354,7 +354,12 @@ internal static class Tools
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
 
-        if (options.AriaConnections is 2 or 4 or 8 or 16 && Executable("aria2c") is string aria)
+        if (options.Clip is { } clip)
+        {
+            AddOption(start, "--download-sections", $"*{clip.Start}-{clip.End}");
+            start.ArgumentList.Add("--force-keyframes-at-cuts");
+        }
+        else if (options.AriaConnections is 2 or 4 or 8 or 16 && Executable("aria2c") is string aria)
         {
             int connections = options.AriaConnections;
             AddOption(start, "--downloader", "http:" + aria);

@@ -55,6 +55,14 @@ internal sealed class MainWindow : Form
     private readonly Label counter = Ui.Label("", muted: true);
     private readonly Label empty = Ui.Label("Your queue is empty", muted: true);
     private readonly Button download = Ui.Button("Download now", primary: true);
+    private readonly Button clipButton = Ui.Button("Clip…");
+    private ClipRange? clip;
+    private void SetClip(ClipRange? value)
+    {
+        clip = value;
+        clipButton.Text = value is null ? "Clip…" : $"Clip {value.Label}";
+    }
+
     private readonly Button add = Ui.Button("Add to queue");
     private readonly Button start = Ui.Button("Start queue");
     private readonly Button stop = Ui.Button("Stop queue");
@@ -390,7 +398,13 @@ internal sealed class MainWindow : Form
         footer.Controls.Add(Ui.Label("Ctrl + Enter to start", muted: true), 0, 0);
         paste.Margin = Padding.Empty;
         linkHeader.Controls.Add(paste, 1, 0);
-        var actions = Ui.Row(add, download);
+        clipButton.Click += (_, _) =>
+        {
+            using var dialog = new ClipRange.Editor(clip);
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+                SetClip(dialog.Selection);
+        };
+        var actions = Ui.Row(clipButton, add, download);
         actions.Anchor = AnchorStyles.Right;
         footer.Controls.Add(actions, 1, 0);
         card.Controls.Add(footer, 0, 4);
@@ -493,7 +507,7 @@ internal sealed class MainWindow : Form
             if ((uint)e.RowIndex >= (uint)jobs.Count)
                 return;
             DownloadJob job = jobs[e.RowIndex];
-            e.Value = e.ColumnIndex switch { 0 => job.Title, 1 => Tools.Label(job.Options.Engine), _ => JobStatus(job) };
+            e.Value = e.ColumnIndex switch { 0 => job.Options.Clip is { } range ? $"[{range.Label}] {job.Title}" : job.Title, 1 => Tools.Label(job.Options.Engine), _ => JobStatus(job) };
         };
         queue.CellPainting += PaintQueueStatus;
         AttachMediaInspection();
@@ -724,6 +738,8 @@ internal sealed class MainWindow : Form
         if (quality.Parent is Control qualityField)
             qualityField.Visible = showQuality;
         reviewTags.Visible = showTags;
+        clipButton.Visible = currentEngine == DownloadEngine.Video;
+        if (currentEngine != DownloadEngine.Video) SetClip(null);
         bool live = currentEngine == DownloadEngine.Live;
         if (liveQualityField is not null)
             liveQualityField.Visible = live;
@@ -853,7 +869,17 @@ internal sealed class MainWindow : Form
             var options = Options(mode.SelectedIndex == 0 ? Route(url!) : currentEngine);
             if (options.Engine == DownloadEngine.Video && Tools.IsPlaylist(url!))
                 options = options with { Playlist = true };
-            var segments = SegmentProfile.ForJob(settings, url!, options);
+            if (options.Engine == DownloadEngine.Video && clip is not null)
+            {
+                if (Tools.Executable("ffmpeg") is null || Tools.Executable("ffprobe") is null)
+                {
+                    blocked = "Clips require FFmpeg and FFprobe. Open Settings → Set up tools.";
+                    remaining.AddRange(entries.Skip(index));
+                    break;
+                }
+                options = options with { Clip = clip, Captions = false };
+            }
+            var segments = options.Clip is null ? SegmentProfile.ForJob(settings, url!, options) : null;
             if (segments is not null)
             {
                 if (Tools.Executable("ffmpeg") is null || Tools.Executable("ffprobe") is null)
@@ -891,6 +917,7 @@ internal sealed class MainWindow : Form
             jobs.Add(new DownloadJob(url!, options));
             added++;
         }
+        if (added > 0 && invalid.Count == 0 && remaining.Count == 0) SetClip(null);
         links.Text = string.Join(Environment.NewLine, invalid.Concat(remaining));
         RefreshQueue();
         string feedback = $"{added} added";
@@ -951,7 +978,7 @@ internal sealed class MainWindow : Form
                     {
                         Directory.CreateDirectory(job.Options.Folder);
                         string? videoId = job.Options.Tags is null ? null : Tools.YouTubeVideoId(job.Uri);
-                        string? existingAudio = videoId is null || job.Options.Segments is not null ? null
+                        string? existingAudio = videoId is null || job.Options.VariantSuffix.Length > 0 ? null
                             : MusicTagWriter.FindAudio(null, job.Options.Folder, job.Options.Container, videoId);
                         int code = existingAudio is null
                             ? await Tools.DownloadMediaAsync(job.Uri, job.Options, output.Add, cancellation.Token) : 0;
@@ -962,8 +989,8 @@ internal sealed class MainWindow : Form
                             if (job.Options.Tags is MusicTags tags)
                             {
                                 string? mediaId = job.MediaId ?? videoId;
-                                if (mediaId is not null && job.Options.Segments is { } variant)
-                                    mediaId += variant.Suffix;
+                                if (mediaId is not null)
+                                    mediaId += job.Options.VariantSuffix;
                                 string? audio = existingAudio ?? MusicTagWriter.FindAudio(job.FilePath, job.Options.Folder,
                                     job.Options.Container, mediaId);
                                 if (audio is null)
