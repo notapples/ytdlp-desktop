@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.9
+
+- Added optional one-click setup for **spotDL** and **Streamlink** in **Settings → Set up tools**. Both start unchecked, downloads are SHA-256 verified, and no separate Python installation is needed.
+- Improved the GitHub README with clearer setup guidance and FAQs.
+
 ## 0.7.8
 
 - Added **Clip…** for yt-dlp video and audio downloads. Select the first minute or enter a custom range. Queued clips retain their times on retry.
@@ -18,5 +23,3 @@
 
 - Added Streamlink as an optional engine for livestream playback in VLC and local recording.
 - Added Streamlink and VLC to Tool paths, with automatic Windows pipx discovery and a Streamlink version check.
-- Added quality discovery, recording progress, stop-and-keep capture, and optional MP4 remuxing with FFmpeg.
-- Added local recording history with file locations, status, and activity.
