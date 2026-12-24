@@ -87,6 +87,21 @@ internal sealed class MainWindow : Form
     private AppRelease? availableUpdate;
     private readonly CancellationTokenSource updateCheck = new();
 
+    // Buffer the whole control tree so native child windows appear together.
+    private sealed class MainLayout : TableLayoutPanel
+    {
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                const int WS_EX_COMPOSITED = 0x02000000;
+                var parameters = base.CreateParams;
+                parameters.ExStyle |= WS_EX_COMPOSITED;
+                return parameters;
+            }
+        }
+    }
+
     internal MainWindow()
     {
         Ui.Style(this);
@@ -109,7 +124,7 @@ internal sealed class MainWindow : Form
         Ui.Fill(streamQuality, StreamQualities(["best", "worst"]), 0);
         jobs.AddRange(recordingHistory.Load());
         SetFormatControls();
-        var layout = new TableLayoutPanel
+        var layout = new MainLayout
         {
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3, Padding = new Padding(24, 16, 24, 12)
         };
@@ -117,13 +132,14 @@ internal sealed class MainWindow : Form
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 66));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
-        Controls.Add(layout);
+        layout.SuspendLayout();
         layout.Controls.Add(Header(), 0, 0);
 
         var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 2, Margin = Padding.Empty };
         body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         body.RowStyles.Add(new RowStyle(SizeType.Absolute, 294));
         body.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        body.SuspendLayout();
         body.Controls.Add(LinkCard(), 0, 0);
         body.Controls.Add(QueueCard(), 0, 1);
         layout.Controls.Add(body, 0, 1);
@@ -133,6 +149,9 @@ internal sealed class MainWindow : Form
         status.TextAlign = ContentAlignment.MiddleLeft;
         status.Margin = new Padding(4, 4, 4, 0);
         layout.Controls.Add(status, 0, 2);
+        Controls.Add(layout);
+        body.ResumeLayout(false);
+        layout.ResumeLayout(true);
 
         links.TextChanged += (_, _) =>
         {
