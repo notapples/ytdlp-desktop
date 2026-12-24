@@ -52,6 +52,7 @@ internal static class Tools
         IEnumerable<string> candidates = new[] { AppContext.BaseDirectory }.Concat(search).Append(InstallDirectory);
         if (name.Equals("Streamlink", StringComparison.OrdinalIgnoreCase))
         {
+            candidates = candidates.Append(Path.Combine(InstallDirectory, "streamlink", "bin"));
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             candidates = candidates.Concat(new[] { Environment.GetEnvironmentVariable("PIPX_BIN_DIR"),

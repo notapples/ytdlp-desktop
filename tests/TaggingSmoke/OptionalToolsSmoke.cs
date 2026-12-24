@@ -5,6 +5,15 @@ internal static class OptionalToolsSmoke
 {
     internal static async Task VerifyAsync(string file)
     {
+        foreach (var engine in new[] { ToolInstaller.Spot, ToolInstaller.Stream })
+            if (!engine.Optional || !ToolInstaller.Packages.Contains(engine) || engine.Sha256?.Length != 64)
+                throw new Exception("Optional engine setup changed.");
+
+        using (var fixture = new PortableFixture())
+        {
+            fixture.Verify();
+        }
+
         const string json = """
             {"media":{"track":[{"@type":"General","Format":"MPEG-4","Duration":"121.0"},
              {"@type":"Video","Format":"AVC","Width":"1920","Height":"1080","FrameRate":"60.0","HDR_Format":"HDR10"},
@@ -115,4 +124,26 @@ internal static class OptionalToolsSmoke
         finally { server.Stop(); await serve; }
     }
 
+
+    private sealed class PortableFixture : IDisposable
+    {
+        private readonly DirectoryInfo temp = Directory.CreateTempSubdirectory();
+
+        internal void Verify()
+        {
+            string zip = Path.Combine(temp.FullName, "fixture.zip");
+            using (var archive = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+                foreach (string path in new[] { "bin/streamlink.exe", "lib/runtime.dat" })
+                {
+                    using var output = archive.CreateEntry(ToolInstaller.StreamRoot + "/" + path).Open();
+                    output.WriteByte(42);
+                }
+            ToolInstaller.InstallPortable(zip, temp.FullName, temp.FullName, CancellationToken.None);
+            foreach (string path in new[] { "bin/streamlink.exe", "lib/runtime.dat" })
+                if (!File.Exists(Path.Combine(temp.FullName, "streamlink", path)))
+                    throw new Exception("Incomplete portable installation.");
+        }
+
+        public void Dispose() => temp.Delete(true);
+    }
 }

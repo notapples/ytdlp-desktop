@@ -26,12 +26,25 @@ internal static class ToolInstaller
         Sha256 = "a293fb47f22d1bdb9226ac13217f7862358951fed6da088ce68898e864270f17"
     };
 
+    // Pinned Windows packages from ScoopInstaller/Main (spotdl) and Extras (streamlink).
+    internal static readonly Package Spot = new("spotDL", "spotDL/spotify-downloader", "spotdl.exe", "spotdl")
+    {
+        Url = "https://github.com/spotDL/spotify-downloader/releases/download/v4.6.0/spotdl-4.6.0-win32.exe",
+        Sha256 = "e674030c3337cd74120a3a086887ce1a5195765cfc17e1971a2807e0a398b505"
+    };
+    internal const string StreamRoot = "streamlink-8.6.3-1-py315-x86_64";
+    internal static readonly Package Stream = new("Streamlink", "streamlink/windows-builds", StreamRoot + ".zip", "streamlink")
+    {
+        Url = "https://github.com/streamlink/windows-builds/releases/download/8.6.3-1/streamlink-8.6.3-1-py315-x86_64.zip",
+        Sha256 = "3b1f1470d4b135080a8107ca2917379ca3ff5acadbcdc215568b79eea1450497"
+    };
+
     internal static readonly Package[] Packages =
     [
         new("yt-dlp", "yt-dlp/yt-dlp", "yt-dlp.exe", "yt-dlp"),
         new("FFmpeg + FFprobe", "GyanD/codexffmpeg", "ffmpeg-{tag}-essentials_build.zip", "ffmpeg", "ffprobe"),
         new("Deno", "denoland/deno", "deno-x86_64-pc-windows-msvc.zip", "deno"),
-        Aria, Media
+        Aria, Media, Spot, Stream
     ];
 
     private static readonly HttpClient Http = new() { MaxResponseContentBufferSize = 8 * 1024 * 1024 };
@@ -88,12 +101,13 @@ internal static class ToolInstaller
                     await AppUpdate.CopyBoundedAsync(input, output, size, token);
                 else
                 {
+                    int limit = filename == Stream.Asset || filename == Spot.Asset ? 192 : 64;
                     byte[] buffer = new byte[81920];
                     int count;
                     while ((count = await input.ReadAsync(buffer, token)) > 0)
                     {
-                        if (output.Position + count > 64 * 1024 * 1024)
-                            throw new IOException("Optional download exceeds 64 MB.");
+                        if (output.Position + count > limit * 1024 * 1024)
+                            throw new IOException($"Optional download exceeds {limit} MB.");
                         await output.WriteAsync(buffer.AsMemory(0, count), token);
                     }
                 }
@@ -104,6 +118,12 @@ internal static class ToolInstaller
                 string actual = Convert.ToHexString(await SHA256.HashDataAsync(file, token));
                 if (!actual.Equals(digest[7..], StringComparison.OrdinalIgnoreCase))
                     throw new IOException("SHA-256 verification failed.");
+            }
+
+            if (filename == Stream.Asset)
+            {
+                await Task.Run(() => InstallPortable(download, stage, folder, token), token);
+                return;
             }
 
             if (filename.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -133,5 +153,27 @@ internal static class ToolInstaller
             try { Directory.Delete(stage, recursive: true); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
+    }
+
+    // Keep embedded Python and libraries together. Publish only the complete verified tree.
+    internal static void InstallPortable(string download, string stage, string folder, CancellationToken token)
+    {
+        using var archive = ZipFile.OpenRead(download);
+        long remaining = 768L * 1024 * 1024;
+        foreach (var entry in archive.Entries)
+        {
+            token.ThrowIfCancellationRequested();
+            if (!entry.FullName.StartsWith(StreamRoot + "/", StringComparison.Ordinal)
+                || (remaining -= entry.Length) < 0)
+                throw new IOException("Unexpected Streamlink archive layout or size.");
+        }
+        string unpack = Path.Combine(stage, "unpack");
+        archive.ExtractToDirectory(unpack);
+        string root = Path.Combine(unpack, StreamRoot);
+        var exe = new FileInfo(Path.Combine(root, "bin", "streamlink.exe"));
+        if (!exe.Exists || exe.Length == 0)
+            throw new IOException("Missing portable Streamlink executable.");
+        token.ThrowIfCancellationRequested();
+        Directory.Move(root, Path.Combine(folder, "streamlink"));
     }
 }
