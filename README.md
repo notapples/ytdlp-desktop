@@ -2,6 +2,8 @@
 
 [![Download yt-dlp Desktop for Windows](https://img.shields.io/badge/Download-Windows%20x64-2ea44f?style=for-the-badge&logo=windows)](https://github.com/notapples/ytdlp-desktop/releases/latest/download/YtDlpDesktop-win-x64.zip)
 
+<img src="christmas-eve-card.webp" alt="Merry Christmas Eve" width="640">
+
 yt-dlp Desktop is a **Windows GUI for yt-dlp**. Download videos and playlists, extract audio with cover art, or save just the first minute of a video without typing commands. Paste one link per line, pick a format and download now or queue a batch.
 
 [Download for Windows 10 or 11 (x64)](https://github.com/notapples/ytdlp-desktop/releases/latest) · [Set up tools](#get-started) · [Download a clip](#download-a-clip) · [FAQ](#frequently-asked-questions)
@@ -131,3 +133,4 @@ The **Windows build** workflow builds a ZIP on pushes to the default branch. To 
 ## License
 
 yt-dlp Desktop uses the [MIT License](./LICENSE). Each third-party tool has its own license.
+  
