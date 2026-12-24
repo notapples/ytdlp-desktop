@@ -142,7 +142,7 @@ internal sealed class MainWindow : Form
         };
         links.KeyDown += async (_, e) =>
         {
-            if (!e.Control || e.KeyCode != Keys.Enter)
+            if (e.KeyCode != Keys.Enter || e.Shift || e.Alt)
                 return;
             e.SuppressKeyPress = true;
             await AddAndMaybeStartAsync(true);
@@ -395,7 +395,7 @@ internal sealed class MainWindow : Form
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        footer.Controls.Add(Ui.Label("Ctrl + Enter to start", muted: true), 0, 0);
+        footer.Controls.Add(Ui.Label("Enter to start · Shift + Enter for a new line", muted: true), 0, 0);
         paste.Margin = Padding.Empty;
         linkHeader.Controls.Add(paste, 1, 0);
         clipButton.Click += (_, _) =>
