@@ -6,7 +6,7 @@ yt-dlp Desktop is a **Windows GUI for yt-dlp**. Download videos and playlists, e
 
 The same interface supports **spotDL** for Spotify links, **gallery-dl** for image galleries and **Streamlink** for recording livestreams. Setup can also install FFmpeg, FFprobe and Deno.
 
-> **New in the source build on `main`** — You can optionally download and install **spotDL** and **Streamlink** with one click after selecting either or both in **Settings → Set up tools**. Both start unchecked. Use **Download selected** (the label changes if you select all missing tools). **Version 0.7.8** only detects these two engines. In that release, install them separately and use **Settings → Tool paths**.
+> **New in v0.7.9** — You can optionally download and install **spotDL** and **Streamlink** with one click after selecting either or both in **Settings → Set up tools**. Both start unchecked. Use **Download selected** (the label changes if you select all missing tools).
 
 > **Want a Mac or Linux version?** yt-dlp Desktop currently runs only on Windows. [Request macOS support](https://github.com/notapples/ytdlp-desktop/issues/new?title=Request%20macOS%20support&body=I%27d%20use%20yt-dlp%20Desktop%20on%20macOS.%0A%0AmacOS%20version%20%28optional%29%3A%20) or [request Linux support](https://github.com/notapples/ytdlp-desktop/issues/new?title=Request%20Linux%20support&body=I%27d%20use%20yt-dlp%20Desktop%20on%20Linux.%0A%0ADistribution%20and%20version%20%28optional%29%3A%20). If someone has already [requested your platform](https://github.com/notapples/ytdlp-desktop/issues), add a 👍 to their request.
 
