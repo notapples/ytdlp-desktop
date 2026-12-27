@@ -104,6 +104,13 @@ Tool paths and preferences are saved under `%LOCALAPPDATA%\YtDlpDesktop`. The qu
 
 Upstream downloads: [yt-dlp](https://github.com/yt-dlp/yt-dlp/releases), [spotDL](https://github.com/spotDL/spotify-downloader/releases), [gallery-dl](https://codeberg.org/mikf/gallery-dl/releases), [FFmpeg and FFprobe](https://ffmpeg.org/download.html), [Deno](https://github.com/denoland/deno/releases).
 
+## RAM and storage
+
+- **RAM:** The desktop app uses roughly **10–25 MB** based on a user estimate. Tools such as yt-dlp and FFmpeg use additional memory while downloading or converting media.
+- **Storage:** The [v0.7.11 Windows x64 ZIP](https://github.com/notapples/ytdlp-desktop/releases/tag/v0.7.11) is **47.7 MB**. The extracted app takes more space. Allow extra room for companion tools, temporary files and saved media.
+
+To check your copy’s size, right-click `YtDlpDesktop.exe` and select **Properties**. You can check the tools folder separately at `%LOCALAPPDATA%\YtDlpDesktop\tools`.
+
 ## Frequently asked questions
 
 ### How can I download only part of a video without the command line?
