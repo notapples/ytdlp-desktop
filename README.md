@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/project-logo.png" width="128" alt="yt-dlp Desktop logo">
+</p>
+
 # yt-dlp Desktop
 
 [![Download yt-dlp Desktop for Windows](https://img.shields.io/badge/Download-Windows%20x64-2ea44f?style=for-the-badge&logo=windows)](https://github.com/notapples/ytdlp-desktop/releases/latest/download/YtDlpDesktop-win-x64.zip)
