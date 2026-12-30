@@ -15,6 +15,12 @@ The same interface supports **spotDL** for Spotify links, **gallery-dl** for ima
 
 **Automatic format** selects MP3 for Spotify and MP4 for YouTube, even in a mixed batch. Select a specific source to save a different format preference.
 
+### Smaller app updates
+
+Starting with v0.7.13, the updater shows progress, speed and estimated time left. It retries interrupted transfers twice, including when no data arrives for 20 seconds. Each retry restarts the transfer.
+
+Upgrading from an older updater requires one full ZIP. Future releases can include a patch for the previous version. The app reuses unchanged blocks locally and verifies the patch, reconstructed executable and version before restarting. Skipped versions, incompatible patches and large changes use the full ZIP. Keep enough free space for the rebuilt executable.
+
 ### Export Spotify artist links
 
 Install **spotDL** in **Settings → Set up tools**. Paste one full `https://open.spotify.com/artist/…` link and click **Preview discography**. Review track names and albums, then choose **Copy all links** or **Export TXT**. Each Spotify track ID appears once, one URL per line. No separate Python installation is needed with the bundled installer.

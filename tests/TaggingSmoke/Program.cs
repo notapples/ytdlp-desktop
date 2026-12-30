@@ -18,6 +18,7 @@ if (args.Contains("--play-and-exit") && Environment.GetEnvironmentVariable("YTDL
 if (!args.Contains("--streamlink"))
 {
     ClipSmoke.Verify();
+    UpdateSmoke.Verify();
     const string trackLink = "https://open.spotify.com/track/0123456789012345678901";
     if (SpotifyCatalog.Canonical("https://open.spotify.com/intl-us/artist/0123456789012345678901?si=test", "artist")
         != "https://open.spotify.com/artist/0123456789012345678901")

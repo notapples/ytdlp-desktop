@@ -63,6 +63,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
       - uses: actions/download-artifact@v7
         with:
           name: YtDlpDesktop-win-x64
@@ -78,8 +82,20 @@ jobs:
             echo "Use a release tag such as v0.1.0."
             exit 1
           fi
+          assets=(YtDlpDesktop-win-x64.zip)
+          previous=$(gh release view --json tagName --jq .tagName || true)
+          if [[ "$previous" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$previous" != "$RELEASE_TAG" ]]; then
+            patch="YtDlpDesktop-from-$previous.delta"
+            if gh release download "$previous" -p YtDlpDesktop-win-x64.zip -O previous.zip &&
+               python3 scripts/make_delta.py previous.zip YtDlpDesktop-win-x64.zip "$patch" &&
+               [[ -s "$patch" ]]; then
+              assets+=("$patch")
+            else
+              echo "::warning::No usable delta. Publishing the full ZIP."
+            fi
+          fi
           if [[ "$REF_TYPE" == tag ]]; then
-            gh release create "$RELEASE_TAG" YtDlpDesktop-win-x64.zip --verify-tag --generate-notes
+            gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag --generate-notes
           else
-            gh release create "$RELEASE_TAG" YtDlpDesktop-win-x64.zip --target "$RELEASE_COMMIT" --generate-notes
+            gh release create "$RELEASE_TAG" "${assets[@]}" --target "$RELEASE_COMMIT" --generate-notes
           fi

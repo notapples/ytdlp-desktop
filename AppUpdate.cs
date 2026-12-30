@@ -6,9 +6,9 @@ using System.Text.Json;
 
 namespace YtDlpDesktop;
 
-internal sealed record AppRelease(Version Version, Uri Download, string Digest, long Size);
+internal sealed record AppRelease(Version Version, Uri Download, string Digest, long Size, AppRelease? Delta = null);
 
-internal static class AppUpdate
+internal static partial class AppUpdate
 {
     private const string Repository = "notapples/ytdlp-desktop";
     private const string Package = "YtDlpDesktop-win-x64.zip";
@@ -41,12 +41,18 @@ internal static class AppUpdate
         if (version <= current || IsTrue(release, "draft") || IsTrue(release, "prerelease"))
             return null;
 
-        var expected = new Uri($"https://github.com/{Repository}/releases/download/{tag}/{Package}");
-        if (release.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
+        if (!release.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
+            throw new IOException("Missing Windows release assets.");
+        var full = FindAsset(Package) ?? throw new IOException("The latest release does not have a verifiable Windows ZIP.");
+        var patch = FindAsset($"YtDlpDesktop-from-v{current.ToString(3)}.delta");
+        return patch != null && patch.Size < full.Size ? full with { Delta = patch } : full;
+
+        AppRelease? FindAsset(string filename)
         {
+            var expected = new Uri($"https://github.com/{Repository}/releases/download/{tag}/{filename}");
             foreach (var asset in assets.EnumerateArray())
             {
-                if (!asset.TryGetProperty("name", out var name) || name.GetString() != Package)
+                if (!asset.TryGetProperty("name", out var name) || name.GetString() != filename)
                     continue;
                 if (asset.TryGetProperty("browser_download_url", out var url) && url.GetString() == expected.AbsoluteUri
                     && asset.TryGetProperty("digest", out var sha) && sha.GetString() is string digest
@@ -55,16 +61,15 @@ internal static class AppUpdate
                     && asset.TryGetProperty("size", out var size) && size.TryGetInt64(out long length)
                     && length is > 0 and <= MaxArchive)
                     return new AppRelease(version, expected, digest[7..], length);
-                break;
             }
+            return null;
         }
-        throw new IOException("The latest release does not have a verifiable Windows ZIP.");
     }
 
     private static bool IsTrue(JsonElement element, string name) =>
         element.TryGetProperty(name, out var item) && item.ValueKind == JsonValueKind.True;
 
-    internal static async Task PrepareAndLaunchAsync(AppRelease release, IProgress<string> progress, CancellationToken token)
+    internal static async Task PrepareAndLaunchAsync(AppRelease release, IProgress<UpdateProgress> progress, CancellationToken token)
     {
         string target = Application.ExecutablePath;
         string id = Guid.NewGuid().ToString("N");
@@ -73,20 +78,14 @@ internal static class AppUpdate
         bool launched = false;
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
-            timeout.CancelAfter(TimeSpan.FromMinutes(4));
-            token = timeout.Token;
             string zip = Path.Combine(folder, "download.zip");
-            progress.Report("Downloading the Windows update…");
-            using var response = await Http.GetAsync(release.Download, HttpCompletionOption.ResponseHeadersRead, token);
-            response.EnsureSuccessStatusCode();
-            await using (var incoming = await response.Content.ReadAsStreamAsync(token))
-            await using (var package = File.Create(zip))
-                await CopyBoundedAsync(incoming, package, release.Size, token);
-
-            progress.Report("Verifying the update…");
             string staged = Path.Combine(folder, Executable);
-            await VerifyAndExtractAsync(zip, staged, release, token);
+            if (release.Delta is not AppRelease delta || !await TryDeltaAsync(delta, target, zip, staged, progress, token))
+            {
+                await DownloadAsync(release, zip, "Full update", progress, token);
+                progress.Report(new("Verifying and extracting the update…", 100));
+                await VerifyAndExtractAsync(zip, staged, release, token);
+            }
             File.Delete(zip);
             token.ThrowIfCancellationRequested();
             using var current = Process.GetCurrentProcess();
@@ -118,6 +117,11 @@ internal static class AppUpdate
             await using var target = File.Create(destination);
             await CopyBoundedAsync(source, target, entry.Length, token);
         }
+        CheckVersion(destination, release);
+    }
+
+    private static void CheckVersion(string destination, AppRelease release)
+    {
         var info = FileVersionInfo.GetVersionInfo(destination);
         var found = new Version(info.FileMajorPart, info.FileMinorPart, info.FileBuildPart, info.FilePrivatePart);
         if (found != release.Version)

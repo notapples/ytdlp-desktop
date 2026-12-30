@@ -6,6 +6,7 @@ namespace YtDlpDesktop;
 
 internal sealed class UpdateWindow : Form
 {
+    private readonly ProgressBar bar = new() { Dock = DockStyle.Fill, Visible = false };
     private readonly Label status = Ui.Label("", muted: true);
     private readonly Button check = Ui.Button("Check now");
     private readonly Button install = Ui.Button("Install and restart", primary: true);
@@ -26,15 +27,15 @@ internal sealed class UpdateWindow : Form
         release = found;
         Ui.Style(this);
         Text = "App updates";
-        ClientSize = new Size(510, 225);
+        ClientSize = new Size(510, 249);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         MinimizeBox = MaximizeBox = false;
         automatic.Checked = automaticChecks;
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, Padding = new Padding(16) };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(16) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (int height in new[] { 30, 26, 56, 29, 42 })
+        foreach (int height in new[] { 30, 26, 56, 24, 29, 42 })
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         var heading = Ui.Label("yt-dlp Desktop updates");
         heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
@@ -44,8 +45,9 @@ internal sealed class UpdateWindow : Form
         status.Dock = DockStyle.Fill;
         status.TextAlign = ContentAlignment.MiddleLeft;
         layout.Controls.Add(status, 0, 2);
-        layout.Controls.Add(automatic, 0, 3);
-        layout.Controls.Add(Ui.Row(check, install, close), 0, 4);
+        layout.Controls.Add(bar, 0, 3);
+        layout.Controls.Add(automatic, 0, 4);
+        layout.Controls.Add(Ui.Row(check, install, close), 0, 5);
         Controls.Add(layout);
 
         close.Click += (_, _) =>
@@ -89,7 +91,12 @@ internal sealed class UpdateWindow : Form
         }
         return RunAsync(async token =>
         {
-            var progress = new Progress<string>(message => { if (active is not null) status.Text = message; });
+            var progress = new Progress<UpdateProgress>(value =>
+            {
+                if (active?.Token != token || token.IsCancellationRequested) return;
+                status.Text = value.Message;
+                bar.Value = value.Percent;
+            });
             await AppUpdate.PrepareAndLaunchAsync(update, progress, token);
             Restarting = true;
         }, "Preparing the update…", installUpdate: true);
@@ -101,6 +108,8 @@ internal sealed class UpdateWindow : Form
             return;
         using var cancellation = new CancellationTokenSource();
         active = cancellation;
+        bar.Value = 0;
+        bar.Visible = installUpdate;
         installing = installUpdate;
         status.Text = initial;
         RefreshActions();
@@ -116,6 +125,7 @@ internal sealed class UpdateWindow : Form
         finally
         {
             active = null;
+            bar.Visible = false;
             installing = false;
             RefreshActions();
             if (Restarting || closeRequested)
@@ -124,7 +134,9 @@ internal sealed class UpdateWindow : Form
     }
 
     private void ShowRelease() => status.Text = release is AppRelease update
-        ? $"Version {update.Version.ToString(3)} is available ({Math.Ceiling(update.Size / 1048576.0)} MB)."
+        ? update.Delta is AppRelease patch
+            ? $"Version {update.Version.ToString(3)} · {patch.Size / 1048576.0:F2} MB patch ({update.Size / 1048576.0:F1} MB full fallback)."
+            : $"Version {update.Version.ToString(3)} · {update.Size / 1048576.0:F1} MB full update."
         : "You’re on the latest version.";
 
     private void RefreshActions()

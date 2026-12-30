@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.13
+
+- Show update progress, download speed and remaining time. Retry interrupted downloads twice.
+- Reuse unchanged executable blocks on future updates with matching patches. Verify the patch and rebuilt executable before installation.
+
 ## 0.7.12
 
 - Preview Spotify artist tracks and copy or export unique track links.
