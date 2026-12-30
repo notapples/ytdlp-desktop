@@ -7,11 +7,11 @@
 [![Download yt-dlp Desktop for Windows](https://img.shields.io/badge/Download-Windows%20x64-2ea44f?style=for-the-badge&logo=windows)](https://github.com/notapples/ytdlp-desktop/releases/latest/download/YtDlpDesktop-win-x64.zip)
 
 
-yt-dlp Desktop is a **Windows GUI for yt-dlp**. Download videos and playlists, extract audio with cover art, or save just the first minute of a video without typing commands. Paste one link per line, pick a format and download now or queue a batch.
+yt-dlp Desktop is a **Windows GUI for yt-dlp**. Download videos and playlists, extract audio with cover art, or save only part of a video (set a start and end time) — all without typing commands. Paste one link per line, pick a format and download now or queue a batch.
 
-[Download for Windows 10 or 11 (x64)](https://github.com/notapples/ytdlp-desktop/releases/latest) · [Set up tools](#get-started) · [Download a clip](#download-a-clip) · [FAQ](#frequently-asked-questions)
+[Download the app for Windows 10 or 11 (x64)](https://github.com/notapples/ytdlp-desktop/releases/latest) · [First-time setup](#get-started) · [Save part of a video](#save-part-of-a-video) · [FAQ](#frequently-asked-questions)
 
-The same interface supports **spotDL** for Spotify links, **gallery-dl** for image galleries and **Streamlink** for recording livestreams. Setup can also install FFmpeg, FFprobe and Deno.
+The same interface supports **spotDL** for Spotify links, **gallery-dl** for image galleries and **Streamlink** for recording livestreams. After downloading the app, you can optionally install its helper tools (FFmpeg, FFprobe and Deno) from **Settings → Set up tools**.
 
 > **New in v0.7.9** — You can optionally download and install **spotDL** and **Streamlink** with one click after selecting either or both in **Settings → Set up tools**. Both start unchecked. Use **Download selected** (the label changes if you select all missing tools).
 
@@ -27,18 +27,18 @@ The same interface supports **spotDL** for Spotify links, **gallery-dl** for ima
 
 ## Get started
 
-1. Download **YtDlpDesktop-win-x64.zip** from [Releases](../../releases).
+1. Download the app: get **YtDlpDesktop-win-x64.zip** from the [latest release](../../releases/latest), or use the green **Download** button at the top of this page.
 2. Extract the ZIP and double-click **YtDlpDesktop.exe** on 64-bit Windows 10 or 11.
-3. If prompted, select the missing tools you want and click **Download selected**, choose existing files, or click **Decline** to continue. Reopen **Settings → Set up tools** at any time. Setup verifies GitHub release SHA-256 digests for yt-dlp, Gyan’s FFmpeg essentials build (including FFprobe), and Deno before installing missing executables in `%LOCALAPPDATA%\YtDlpDesktop\tools`.
+3. If prompted to set up helper tools (this is separate from downloading the app itself), select the missing tools you want and click **Download selected**, choose existing files, or click **Decline** to continue. Reopen **Settings → Set up tools** at any time. Setup verifies GitHub release SHA-256 digests for yt-dlp, Gyan’s FFmpeg essentials build (including FFprobe), and Deno before installing missing executables in `%LOCALAPPDATA%\YtDlpDesktop\tools`.
 4. Paste one link per line. **Automatic** uses spotDL for Spotify links and yt-dlp for other links. Choose **Images · gallery-dl** to use gallery-dl. Choose format, quality, and save folder below the links.
 5. Click **Download now** to start immediately, or **Add to queue** to prepare several batches before clicking **Start queue**. Open **Settings → Download options** for options for the selected engine.
 6. **Settings → Simultaneous downloads** lets you run 1–10 links at a time (default 5). Change it while the queue is idle. Each playlist link occupies one slot. **Stop queue** stops all active jobs and leaves waiting links queued. Select a finished or failed row for **Show files**, **Activity**, or **Retry**.
 
 **Settings → Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to a missing executable, or keep it on PATH or beside the app.
 
-## Download a clip
+## Save part of a video
 
-Paste a video link and click **Clip…** beside **Add to queue**. Choose **Use clip** for the first minute, or enter start and end times in seconds, M:SS or H:MM:SS. Click **Download now** or **Add to queue**. Choose **Full length** to clear a selection.
+Paste a video link and click **Clip…** beside **Add to queue**. Choose **Use clip** to keep just the first minute, or enter your own start and end times in seconds, M:SS, or H:MM:SS. Click **Download now** or **Add to queue**. Choose **Full length** to clear a selection.
 
 The range applies to the next batch of yt-dlp video or audio downloads. Each queued item keeps its range. Clips require FFmpeg and FFprobe, skip SponsorBlock and subtitle files, and use FFmpeg instead of aria2c. Some sources cannot seek or may transfer more data than the selected interval.
 
@@ -115,7 +115,7 @@ To check your copy’s size, right-click `YtDlpDesktop.exe` and select **Propert
 
 ### How can I download only part of a video without the command line?
 
-Choose **Clip…**, enter a start and end time such as `1:30` and `2:15`, then choose **Use clip**. [Clip downloads](#download-a-clip) need FFmpeg and FFprobe. Some sites transfer more than the requested range.
+Choose **Clip…**, enter a start and end time such as `1:30` and `2:15`, then choose **Use clip**. [Saving part of a video](#save-part-of-a-video) needs FFmpeg and FFprobe. Some sites transfer more than the requested range.
 
 ### Can I save audio with the artist, album and cover art?
 
