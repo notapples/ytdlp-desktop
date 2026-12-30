@@ -13,7 +13,13 @@ yt-dlp Desktop is a **Windows GUI for yt-dlp**. Download videos and playlists, e
 
 The same interface supports **spotDL** for Spotify links, **gallery-dl** for image galleries and **Streamlink** for recording livestreams. After downloading the app, you can optionally install its helper tools (FFmpeg, FFprobe and Deno) from **Settings → Set up tools**.
 
-> **New in v0.7.9** — You can optionally download and install **spotDL** and **Streamlink** with one click after selecting either or both in **Settings → Set up tools**. Both start unchecked. Use **Download selected** (the label changes if you select all missing tools).
+**Automatic format** selects MP3 for Spotify and MP4 for YouTube, even in a mixed batch. Select a specific source to save a different format preference.
+
+### Export Spotify artist links
+
+Install **spotDL** in **Settings → Set up tools**. Paste one full `https://open.spotify.com/artist/…` link and click **Preview discography**. Review track names and albums, then choose **Copy all links** or **Export TXT**. Each Spotify track ID appears once, one URL per line. No separate Python installation is needed with the bundled installer.
+
+Preview requests metadata through spotDL without downloading audio. Results depend on Spotify access and spotDL's catalog support. Guest appearances and some editions may be missing. If you see a rate limit, try again later.
 
 > **Want a Mac or Linux version?** yt-dlp Desktop currently runs only on Windows. [Request macOS support](https://github.com/notapples/ytdlp-desktop/issues/new?title=Request%20macOS%20support&body=I%27d%20use%20yt-dlp%20Desktop%20on%20macOS.%0A%0AmacOS%20version%20%28optional%29%3A%20) or [request Linux support](https://github.com/notapples/ytdlp-desktop/issues/new?title=Request%20Linux%20support&body=I%27d%20use%20yt-dlp%20Desktop%20on%20Linux.%0A%0ADistribution%20and%20version%20%28optional%29%3A%20). If someone has already [requested your platform](https://github.com/notapples/ytdlp-desktop/issues), add a 👍 to their request.
 

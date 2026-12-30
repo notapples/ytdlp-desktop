@@ -416,7 +416,10 @@ internal sealed class MainWindow : Form
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         footer.Controls.Add(Ui.Label("Enter to start · Shift + Enter for a new line", muted: true), 0, 0);
         paste.Margin = Padding.Empty;
-        linkHeader.Controls.Add(paste, 1, 0);
+        var preview = Ui.Button("Preview discography");
+        preview.Margin = new Padding(0, 0, 8, 0);
+        preview.Click += (_, _) => SpotifyCatalog.Preview(this, links.Text);
+        linkHeader.Controls.Add(Ui.Row(preview, paste), 1, 0);
         clipButton.Click += (_, _) =>
         {
             using var dialog = new ClipRange.Editor(clip);
@@ -703,7 +706,7 @@ internal sealed class MainWindow : Form
     private void UpdateInput()
     {
         DownloadEngine next = mode.SelectedIndex > 0 ? (DownloadEngine)(mode.SelectedIndex - 1) : AutomaticPreview();
-        if (next != currentEngine)
+        if (next != currentEngine || automaticSource != (mode.SelectedIndex == 0))
         {
             RememberFormat();
             currentEngine = next;
@@ -711,7 +714,7 @@ internal sealed class MainWindow : Form
         }
         if (operation is null)
             Say(Tools.IsReady(currentEngine)
-                ? (mode.SelectedIndex == 0 ? "Automatic uses spotDL for Spotify links and yt-dlp for other links." : $"Ready to use {Tools.Label(currentEngine)}.")
+                ? (mode.SelectedIndex == 0 ? "Automatic format uses MP3 for Spotify and MP4 for other links." : $"Ready to use {Tools.Label(currentEngine)}.")
                 : $"Can't find {Tools.Label(currentEngine)}. Open Settings → Set up tools or Tool paths.", !Tools.IsReady(currentEngine));
         RefreshButtons();
     }
@@ -730,12 +733,23 @@ internal sealed class MainWindow : Form
         return hasMusic ? DownloadEngine.Music : DownloadEngine.Video;
     }
 
+    private bool automaticSource;
+    internal static int DefaultFormatIndex(DownloadEngine engine) => engine == DownloadEngine.Music ? 0 : 1;
+
     private void SetFormatControls()
     {
         var profile = Profile(currentEngine);
         updatingControls = true;
-        Ui.Fill(format, currentEngine == DownloadEngine.Music ? MusicFormats : VideoFormats, profile.Format);
-        SetQualityControls(profile.Quality);
+        automaticSource = mode.SelectedIndex == 0;
+        Choice[] formats = currentEngine == DownloadEngine.Music ? MusicFormats : VideoFormats;
+        if (automaticSource)
+        {
+            Choice automatic = formats[DefaultFormatIndex(currentEngine)] with { Label = "Automatic" };
+            Ui.Fill(format, [automatic, .. formats], 0);
+        }
+        else
+            Ui.Fill(format, formats, profile.Format);
+        SetQualityControls(automaticSource ? 0 : profile.Quality);
         updatingControls = false;
     }
 
@@ -769,7 +783,11 @@ internal sealed class MainWindow : Form
     private FormatPreference Profile(DownloadEngine engine) => profiles.TryGetValue(engine, out var profile) && profile is not null
         ? profile : new FormatPreference(engine == DownloadEngine.Video ? 1 : 0);
 
-    private void RememberFormat() => profiles[currentEngine] = new FormatPreference(format.SelectedIndex, quality.SelectedIndex);
+    private void RememberFormat()
+    {
+        if (!automaticSource)
+            profiles[currentEngine] = new FormatPreference(format.SelectedIndex, quality.SelectedIndex);
+    }
 
     private string[] Entries() => links.Text.Split(['\r', '\n'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
 
@@ -790,7 +808,10 @@ internal sealed class MainWindow : Form
         if (engine == DownloadEngine.Gallery)
             return new(engine, folder.Text, "Images") { GalleryRange = settings.GalleryRange, Metadata = settings.GalleryMetadata };
         Choice[] formats = engine == DownloadEngine.Music ? MusicFormats : VideoFormats;
-        var profile = Profile(engine);
+        var profile = !automaticSource ? Profile(engine)
+            : new FormatPreference(engine == currentEngine && format.SelectedIndex > 0
+                ? format.SelectedIndex - 1 : DefaultFormatIndex(engine),
+                engine == currentEngine ? quality.SelectedIndex : 0);
         Choice choice = formats[Math.Clamp(profile.Format, 0, formats.Length - 1)];
         var qualities = choice.Audio ? AudioQualities : VideoQualities;
         Choice selected = qualities[Math.Clamp(profile.Quality, 0, qualities.Length - 1)];

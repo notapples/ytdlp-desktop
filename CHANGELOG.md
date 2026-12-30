@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.12
+
+- Preview Spotify artist tracks and copy or export unique track links.
+- Automatic format selects MP3 for Spotify and MP4 for YouTube in the same batch.
+
 ## 0.7.9
 
 - Added optional one-click setup for **spotDL** and **Streamlink** in **Settings → Set up tools**. Both start unchecked, downloads are SHA-256 verified, and no separate Python installation is needed.

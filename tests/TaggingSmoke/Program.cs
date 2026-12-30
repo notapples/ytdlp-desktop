@@ -18,6 +18,20 @@ if (args.Contains("--play-and-exit") && Environment.GetEnvironmentVariable("YTDL
 if (!args.Contains("--streamlink"))
 {
     ClipSmoke.Verify();
+    const string trackLink = "https://open.spotify.com/track/0123456789012345678901";
+    if (SpotifyCatalog.Canonical("https://open.spotify.com/intl-us/artist/0123456789012345678901?si=test", "artist")
+        != "https://open.spotify.com/artist/0123456789012345678901")
+        throw new InvalidOperationException("Artist share URL normalization failed.");
+    var artistCatalog = SpotifyCatalog.Parse(JsonSerializer.Serialize(new[] {
+        new { url = trackLink, name = "First", album_name = "Album" },
+        new { url = trackLink + "?si=share", name = "Duplicate", album_name = "Album" }
+    }));
+    if (artistCatalog.Length != 1 || artistCatalog[0].Link != trackLink || artistCatalog[0].Name != "First")
+        throw new InvalidOperationException("Spotify artistCatalog export failed.");
+    try { SpotifyCatalog.Parse("[]"); throw new InvalidOperationException("Accepted empty catalog."); }
+    catch (InvalidDataException) { }
+    if (MainWindow.DefaultFormatIndex(DownloadEngine.Video) != 1 || MainWindow.DefaultFormatIndex(DownloadEngine.Music) != 0)
+        throw new InvalidOperationException("Automatic format defaults changed.");
     OptionsSmoke.Verify();
 }
 
