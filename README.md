@@ -56,6 +56,8 @@ The range applies to the next batch of yt-dlp video or audio downloads. Each que
 
 ## Update the app
 
+After you update, **What’s new** opens once with the installed version’s changes. Pick an older version to see its notes. Reopen the list from **Settings → Update history** or **Check for updates → Update history**. The notes ship with the app and work offline. The app keeps the latest version you opened in your local app data folder.
+
 Click **Check for updates** to look up the latest public GitHub release. If a newer Windows build is available, click **Install and restart**. The app checks the ZIP against the release's SHA-256 digest and verifies the version of the executable before replacing it. You can enable **Check for updates when the app opens** to get an **Update available** indicator on startup. Installation always starts from your click. Finish or remove pending downloads before restarting. The updater uses the existing application folder and your saved settings and tool paths.
 
 Use the app for media you own or have permission to download.

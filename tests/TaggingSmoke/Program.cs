@@ -19,6 +19,25 @@ if (!args.Contains("--streamlink"))
 {
     ClipSmoke.Verify();
     UpdateSmoke.Verify();
+    var releases = ReleaseHistory.Read();
+    if (releases.Length == 0 || releases[0].Version.ToString() != AppUpdate.Current.ToString(3)
+        || releases.Select(entry => entry.Version).Distinct().Count() != releases.Length
+        || releases.Any(entry => string.IsNullOrWhiteSpace(entry.Notes)))
+        throw new InvalidOperationException("Include unique release notes for the current version.");
+    var markerFolder = Directory.CreateTempSubdirectory();
+    try
+    {
+        bool Launch(int build, bool existing, bool restarted) =>
+            ReleaseHistory.RecordLaunch(markerFolder.FullName, new Version(0, 7, build, 0), existing, restarted);
+        if (Launch(14, false, false) || Launch(14, true, false) || !Launch(15, true, true)
+            || Launch(15, true, true) || Launch(14, true, false) || Launch(15, true, false)
+            || !Launch(17, true, false))
+            throw new InvalidOperationException("Incorrect update notice after launch or rollback.");
+        File.Delete(Path.Combine(markerFolder.FullName, "last-version"));
+        if (!Launch(15, true, false) || Launch(15, true, false))
+            throw new InvalidOperationException("Missing migration from an untracked installation.");
+    }
+    finally { markerFolder.Delete(true); }
     const string trackLink = "https://open.spotify.com/track/0123456789012345678901";
     if (SpotifyCatalog.Canonical("https://open.spotify.com/intl-us/artist/0123456789012345678901?si=test", "artist")
         != "https://open.spotify.com/artist/0123456789012345678901")

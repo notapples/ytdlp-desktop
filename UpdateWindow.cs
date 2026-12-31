@@ -10,6 +10,7 @@ internal sealed class UpdateWindow : Form
     private readonly Label status = Ui.Label("", muted: true);
     private readonly Button check = Ui.Button("Check now");
     private readonly Button install = Ui.Button("Install and restart", primary: true);
+    private readonly Button history = Ui.Button("Update history");
     private readonly Button close = Ui.Button("Close");
     private readonly CheckBox automatic = new() { Text = "Check for updates when the app opens", AutoSize = true };
     private readonly bool pendingDownloads;
@@ -27,7 +28,7 @@ internal sealed class UpdateWindow : Form
         release = found;
         Ui.Style(this);
         Text = "App updates";
-        ClientSize = new Size(510, 249);
+        ClientSize = new Size(554, 269);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
@@ -35,11 +36,12 @@ internal sealed class UpdateWindow : Form
         automatic.Checked = automaticChecks;
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(16) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (int height in new[] { 30, 26, 56, 24, 29, 42 })
+        foreach (int height in new[] { 50, 26, 56, 24, 29, 42 })
             layout.RowStyles.Add(new RowStyle(SizeType.Absolute, height));
         var heading = Ui.Label("yt-dlp Desktop updates");
         heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
-        layout.Controls.Add(heading, 0, 0);
+        history.Click += (_, _) => HistoryWindow.Open(this);
+        layout.Controls.Add(Ui.Row(heading, history), 0, 0);
         layout.Controls.Add(Ui.Label($"Installed version {AppUpdate.Current.ToString(3)}", muted: true), 0, 1);
         status.AutoSize = false;
         status.Dock = DockStyle.Fill;
@@ -141,6 +143,7 @@ internal sealed class UpdateWindow : Form
 
     private void RefreshActions()
     {
+        history.Enabled = !installing;
         check.Enabled = active is null;
         install.Enabled = active is null && release is not null;
         close.Enabled = active?.IsCancellationRequested != true;

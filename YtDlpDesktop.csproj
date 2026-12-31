@@ -7,10 +7,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>YtDlpDesktop</AssemblyName>
-    <Version>0.7.14</Version>
+    <Version>0.7.15</Version>
     <ApplicationIcon>App.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="CHANGELOG.md" LogicalName="ReleaseNotes.md" />
     <Compile Remove="tests/**/*.cs" />
     <InternalsVisibleTo Include="TaggingSmoke" />
   </ItemGroup>

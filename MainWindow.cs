@@ -324,6 +324,7 @@ internal sealed class MainWindow : Form
             using var dialog = new EngineWindow(currentEngine, folder.Text);
             dialog.ShowDialog(this);
         });
+        menu.Items.Add("Update history", null, (_, _) => HistoryWindow.Open(this));
         foreach (ToolStripItem item in menu.Items)
             item.Padding = new Padding(10, 7, 10, 7);
         settingsMenu.Click += (_, _) => menu.Show(settingsMenu, new Point(0, settingsMenu.Height));
