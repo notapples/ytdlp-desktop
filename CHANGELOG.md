@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.16
+
+- Open Settings → Tool paths to install a missing tool or update an installed one right beside its path.
+- For external tools, you can switch to an app-managed copy while keeping your original file. Disabled tools stay disabled.
+- VLC and gallery-dl open their official download pages. FFmpeg and FFprobe can be updated separately.
+
 ## 0.7.15
 
 - After an update, What’s new opens once to show what changed. Close it to start downloading.
