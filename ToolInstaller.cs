@@ -217,9 +217,12 @@ internal static class ToolInstaller
             {
                 await using var oldFile = File.OpenRead(installed);
                 await using var newFile = File.OpenRead(Path.Combine(stage, missing[0] + ".exe"));
-                if (oldFile.Length == newFile.Length &&
-                    (await SHA256.HashDataAsync(oldFile, token)).SequenceEqual(await SHA256.HashDataAsync(newFile, token)))
-                    return false;
+                if (oldFile.Length == newFile.Length)
+                {
+                    byte[] oldHash = await SHA256.HashDataAsync(oldFile, token);
+                    byte[] newHash = await SHA256.HashDataAsync(newFile, token);
+                    if (oldHash.SequenceEqual(newHash)) return false;
+                }
             }
 
             token.ThrowIfCancellationRequested();
