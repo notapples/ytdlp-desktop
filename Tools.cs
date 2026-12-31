@@ -23,13 +23,24 @@ internal static class Tools
     internal static string Label(DownloadEngine engine) => Engines[(int)engine].Label;
     internal static string? Executable(DownloadEngine engine) => Executable(Label(engine));
     internal static bool IsReady(DownloadEngine engine) => Executable(engine) is not null;
-    internal static void Link(string name, string path) => Linked[name] = path;
+    private static readonly HashSet<string> Disabled = new(StringComparer.OrdinalIgnoreCase);
+    internal static bool IsDisabled(string name) => Disabled.Contains(name);
+    internal static string[] DisabledNames() => Disabled.ToArray();
+    internal static void Disable(string name) => Disabled.Add(name);
+    internal static void Enable(string name) => Disabled.Remove(name);
+    internal static void Link(string name, string path)
+    {
+        Enable(name);
+        Linked[name] = path;
+    }
     internal static void Unlink(string name) => Linked.Remove(name);
     internal static bool IsLinked(string name) => Linked.ContainsKey(name);
     internal static Dictionary<string, string> LinkedPaths() => new(Linked, StringComparer.OrdinalIgnoreCase);
 
-    internal static void LoadLinks(Dictionary<string, string>? paths)
+    internal static void LoadLinks(Dictionary<string, string>? paths, string[]? disabled = null)
     {
+        Disabled.Clear();
+        Disabled.UnionWith(ToolNames.Intersect(disabled ?? [], StringComparer.OrdinalIgnoreCase));
         Linked.Clear();
         if (paths is null)
             return;
@@ -41,7 +52,9 @@ internal static class Tools
 
     internal static void RefreshDiscovery() => Detected.Clear();
 
-    internal static string? Executable(string name)
+    internal static string? Executable(string name) => IsDisabled(name) ? null : FindInstalled(name);
+
+    internal static string? FindInstalled(string name)
     {
         if (Linked.TryGetValue(name, out string? path) && File.Exists(path))
             return path;

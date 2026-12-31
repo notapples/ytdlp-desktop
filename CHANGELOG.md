@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.14
+
+- Refresh queue progress only when new output arrives and reduce unnecessary repainting.
+- Click Failed ⓘ to see the reason and activity log. Added explanations for common download errors.
+- Disable tools or delete app-installed standalone executables under Settings → Tool paths. External installations are preserved.
+
 ## 0.7.13
 
 - Show update progress, download speed and remaining time. Retry interrupted downloads twice.

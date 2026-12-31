@@ -4,11 +4,11 @@ internal sealed class ToolSetupWindow : Form
 {
     private static readonly string Dismissed = Path.Combine(Tools.DataDirectory, "setup-seen");
     internal static bool ShouldPrompt => !File.Exists(Dismissed)
-        && ToolInstaller.Packages.Any(package => !package.Optional && package.Names.Any(name => Tools.Executable(name) is null));
+        && ToolInstaller.Packages.Any(package => !package.Optional && package.Names.Any(name => Tools.FindInstalled(name) is null));
 
     private readonly Dictionary<ToolInstaller.Package, CheckBox> choices = new();
     private readonly Button download = Ui.Button("Download selected", primary: true);
-    private readonly Button browse = Ui.Button("Choose existing files…");
+    private readonly Button browse = Ui.Button("Tool paths / Remove…");
     private readonly Button skip = Ui.Button("Decline");
     private readonly Label status = Ui.Label("Downloads go to your local app data folder.", muted: true);
     private CancellationTokenSource? active;
@@ -84,9 +84,9 @@ internal sealed class ToolSetupWindow : Form
         Tools.RefreshDiscovery();
         foreach (var (package, check) in choices)
         {
-            var missing = package.Names.Where(name => Tools.Executable(name) is null).ToArray();
+            var missing = package.Names.Where(name => Tools.FindInstalled(name) is null).ToArray();
             bool found = missing.Length == 0;
-            check.Text = found ? $"{package.Label}   ·   Found"
+            check.Text = found ? $"{package.Label}   ·   {(package.Names.Any(Tools.IsDisabled) ? "Disabled in Tool paths" : "Found")}"
                 : package.Optional ? $"{package.Label}   ·   Optional   ·   {package.Repository}"
                 : $"{string.Join(" + ", missing)}   ·   {package.Repository}";
             check.Enabled = !found;

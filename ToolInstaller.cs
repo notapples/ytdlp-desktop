@@ -51,9 +51,32 @@ internal static class ToolInstaller
 
     static ToolInstaller() => Http.DefaultRequestHeaders.UserAgent.ParseAdd("YtDlpDesktop/" + AppUpdate.Current);
 
+    // Resolve from the installer manifest only, never from PATH or a custom link.
+    internal static string? ManagedFile(string name)
+    {
+        string? entry = Packages.Where(p => p != Stream).SelectMany(p => p.Names)
+            .FirstOrDefault(n => n.Equals(name, StringComparison.OrdinalIgnoreCase));
+        if (entry is null) return null;
+        var file = new FileInfo(Path.Combine(Tools.InstallDirectory, entry + ".exe"));
+        if (!file.Exists || file.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+        for (var dir = file.Directory; dir != null; dir = dir.Parent)
+            if (dir.Attributes.HasFlag(FileAttributes.ReparsePoint)) return null;
+        return file.FullName;
+    }
+
+    internal static void DeleteManaged(string name, string confirmedPath)
+    {
+        if (ManagedFile(name) is not string file || file != confirmedPath)
+            throw new IOException("The installed file changed. Reopen Tool paths and try again.");
+        File.Delete(file);
+        if (Tools.LinkedPaths().TryGetValue(name, out var link) &&
+            file.Equals(link, StringComparison.OrdinalIgnoreCase)) Tools.Unlink(name);
+        Tools.RefreshDiscovery();
+    }
+
     internal static async Task InstallAsync(Package package, CancellationToken cancellation)
     {
-        string[] missing = package.Names.Where(name => Tools.Executable(name) is null).ToArray();
+        string[] missing = package.Names.Where(name => Tools.FindInstalled(name) is null).ToArray();
         if (missing.Length == 0)
             return;
 
@@ -62,6 +85,7 @@ internal static class ToolInstaller
         var token = timeout.Token;
         var (url, filename, digest, size) = await ResolveAsync(package, token);
         await InstallFilesAsync(missing, url, filename, digest, size, token);
+        foreach (string name in missing) Tools.Enable(name);
     }
 
     private static async Task<(string, string, string, long)> ResolveAsync(Package package, CancellationToken token)

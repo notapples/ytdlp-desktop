@@ -94,6 +94,7 @@ internal sealed record DesktopSettings(string Folder, int Format, int Quality, b
     public string? PlaylistItems { get; init; }
     public string? GalleryRange { get; init; }
     public Dictionary<DownloadEngine, FormatPreference>? Profiles { get; init; }
+    public string[]? DisabledTools { get; init; }
     public Dictionary<string, string>? EnginePaths { get; init; }
 
     public static DesktopSettings Load()

@@ -97,6 +97,19 @@ var spotStart = new ProcessStartInfo();
 Tools.AddSpotifyQuery(spotStart, new Uri("https://open.spotify.com/playlist/abc?si=123"));
 if (!spotStart.ArgumentList.SequenceEqual(new[] { "download", "https://open.spotify.com/playlist/abc" }))
     throw new InvalidOperationException("spotDL positional arguments are out of order.");
+int bufferSignals = 0;
+var burst = new MessageBuffer(() => bufferSignals++);
+for (int i = 0; i < 2000; i++) burst.Add($"line {i}");
+if (bufferSignals != 1 || burst.Take().Log.Length != 64 || burst.Take().Log.Length != 0)
+    throw new InvalidOperationException("Output bursts must wake the UI once and drain completely.");
+burst.Add("ERROR: HTTP Error 403: Forbidden");
+if (bufferSignals != 2) throw new InvalidOperationException("Output did not wake after draining.");
+var deniedJob = new DownloadJob(new Uri("https://example.invalid/test"),
+    new DownloadOptions(DownloadEngine.Video, ".", "MP4"));
+deniedJob.AppendActivity(burst.Take().Log.Single());
+if (!MainWindow.ExplainFailure(deniedJob, 1).Contains("403"))
+    throw new InvalidOperationException("Missing HTTP failure detail.");
+
 var musicFailure = new DownloadJob(new Uri("https://open.spotify.com/track/abc123"),
     new DownloadOptions(DownloadEngine.Music, ".", "MP3"));
 musicFailure.AppendActivity("HTTP Error 429: Too Many Requests");

@@ -8,25 +8,27 @@ internal sealed class ToolPathsWindow : Form
     {
         Ui.Style(this);
         Text = "Tool paths";
-        ClientSize = new Size(886, 650);
+        ClientSize = new Size(1020, 680);
         StartPosition = FormStartPosition.CenterParent;
         MinimumSize = new Size(640, 400);
         ShowInTaskbar = false;
         MinimizeBox = false;
         Tools.RefreshDiscovery();
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16), ColumnCount = 4,
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16), ColumnCount = 6,
             RowCount = Tools.ToolNames.Length + 4 };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var heading = Ui.Label("Installed executables");
         heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
         table.Controls.Add(heading, 0, 0);
-        table.SetColumnSpan(heading, 4);
-        var help = Ui.Label("Browse to choose a program, or select Auto to let the app find it.", muted: true);
+        table.SetColumnSpan(heading, 6);
+        var help = Ui.Label("Auto finds tools again. Disable stops this app using a tool. Delete removes only an app-installed executable.", muted: true);
         table.Controls.Add(help, 0, 1);
-        table.SetColumnSpan(help, 4);
+        table.SetColumnSpan(help, 6);
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         help.Margin = new Padding(3, 6, 3, 12);
@@ -41,11 +43,11 @@ internal sealed class ToolPathsWindow : Form
         version.Margin = new Padding(3, 10, 3, 6);
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         table.Controls.Add(version, 0, footer);
-        table.SetColumnSpan(version, 4);
+        table.SetColumnSpan(version, 6);
         var done = Ui.Button("Done", primary: true);
         done.Anchor = AnchorStyles.Right;
         done.DialogResult = DialogResult.OK;
-        table.Controls.Add(done, 3, footer + 1);
+        table.Controls.Add(done, 5, footer + 1);
         AcceptButton = CancelButton = done;
         Controls.Add(table);
         Shown += async (_, _) => await UpdateVersionAsync(version);
@@ -61,6 +63,12 @@ internal sealed class ToolPathsWindow : Form
         path.Anchor = AnchorStyles.Left | AnchorStyles.Right;
         var browse = Ui.Button("Browse…");
         var reset = Ui.Button("Auto");
+        var toggle = Ui.Button("Disable");
+        var delete = Ui.Button("Delete…");
+        toggle.Anchor = delete.Anchor = AnchorStyles.Left;
+        delete.AccessibleName = $"Delete app-installed {name}";
+        table.Controls.Add(toggle, 4, row);
+        table.Controls.Add(delete, 5, row);
         label.Margin = new Padding(3, 0, 14, 0);
         browse.Anchor = reset.Anchor = AnchorStyles.Left;
         browse.Margin = reset.Margin = new Padding(4, 6, 4, 6);
@@ -73,12 +81,41 @@ internal sealed class ToolPathsWindow : Form
 
         void Update()
         {
-            string? current = Tools.Executable(name);
-            path.Text = current ?? "Not found";
+            string? current = Tools.FindInstalled(name);
+            bool disabled = Tools.IsDisabled(name);
+            toggle.Text = disabled ? "Enable" : "Disable";
+            toggle.AccessibleName = $"{toggle.Text} {name}";
+            toggle.Enabled = disabled || current is not null;
+            delete.Enabled = ToolInstaller.ManagedFile(name) is not null;
+            path.Text = (disabled ? "Disabled · " : "") + (current ?? "Not found");
             path.ForeColor = current is null ? Ui.Error : Ui.Ink;
             reset.Enabled = Tools.IsLinked(name);
         }
 
+        toggle.Click += async (_, _) =>
+        {
+            if (Tools.IsDisabled(name)) Tools.Enable(name);
+            else Tools.Disable(name);
+            Update();
+            if (name == "Streamlink") await UpdateVersionAsync(version);
+        };
+        delete.Click += (_, _) =>
+        {
+            try
+            {
+                if (ToolInstaller.ManagedFile(name) is not string file) return;
+                if (MessageBox.Show(this,
+                    $"Permanently delete this copy of {name}?\n\n{file}\n\nDownloads and external installations will be kept. Auto may find another copy.",
+                    "Delete tool", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2)
+                    == DialogResult.Yes)
+                    ToolInstaller.DeleteManaged(name, file);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, error.Message, "Could not delete tool", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally { Update(); }
+        };
         browse.Click += async (_, _) =>
         {
             bool companion = name is "aria2c" or "mediainfo" || Tools.CompanionNames.Contains(name, StringComparer.OrdinalIgnoreCase);
@@ -99,6 +136,7 @@ internal sealed class ToolPathsWindow : Form
         };
         reset.Click += async (_, _) =>
         {
+            Tools.Enable(name);
             Tools.Unlink(name);
             Tools.RefreshDiscovery();
             Update();

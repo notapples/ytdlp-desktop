@@ -74,7 +74,7 @@ internal sealed class MainWindow : Form
     private readonly Button savedTags = Ui.Button("Saved tags");
     private readonly Button settingsMenu = Ui.Button("Settings");
     private readonly Button updates = Ui.Button("Check for updates");
-    private readonly DataGridView queue = new();
+    private readonly DataGridView queue = new QueueGrid();
     private readonly List<DownloadJob> jobs = [];
     private readonly Dictionary<DownloadEngine, FormatPreference> profiles;
     private readonly System.Windows.Forms.Timer outputTimer = new() { Interval = 220 };
@@ -87,19 +87,16 @@ internal sealed class MainWindow : Form
     private AppRelease? availableUpdate;
     private readonly CancellationTokenSource updateCheck = new();
 
-    // Buffer the whole control tree so native child windows appear together.
+    // Buffer each control independently. Compositing the entire native tree
+    // makes caret and grid paints redraw unrelated controls.
     private sealed class MainLayout : TableLayoutPanel
     {
-        protected override CreateParams CreateParams
-        {
-            get
-            {
-                const int WS_EX_COMPOSITED = 0x02000000;
-                var parameters = base.CreateParams;
-                parameters.ExStyle |= WS_EX_COMPOSITED;
-                return parameters;
-            }
-        }
+        public MainLayout() => DoubleBuffered = true;
+    }
+
+    private sealed class QueueGrid : DataGridView
+    {
+        public QueueGrid() => DoubleBuffered = true;
     }
 
     internal MainWindow()
@@ -115,7 +112,7 @@ internal sealed class MainWindow : Form
             [Enum.IsDefined((DownloadEngine)settings.Engine) ? (DownloadEngine)settings.Engine : DownloadEngine.Video] =
                 new(settings.Format, settings.Quality)
         };
-        Tools.LoadLinks(settings.EnginePaths);
+        Tools.LoadLinks(settings.EnginePaths, settings.DisabledTools);
         folder.Text = settings.Folder;
         folder.ReadOnly = true;
         folder.Dock = DockStyle.Fill;
@@ -227,6 +224,7 @@ internal sealed class MainWindow : Form
         updates.Click += (_, _) => OpenUpdates();
         outputTimer.Tick += (_, _) =>
         {
+            outputTimer.Stop();
             foreach (var (job, buffer) in active)
                 DrainOutput(job, buffer);
         };
@@ -319,6 +317,7 @@ internal sealed class MainWindow : Form
             Tools.RefreshDiscovery();
             SaveSettings();
             UpdateInput();
+            RefreshQueue();
         });
         menu.Items.Add("Run a tool directly (advanced)", null, (_, _) =>
         {
@@ -532,6 +531,12 @@ internal sealed class MainWindow : Form
             e.Value = e.ColumnIndex switch { 0 => job.Options.Clip is { } range ? $"[{range.Label}] {job.Title}" : job.Title, 1 => Tools.Label(job.Options.Engine), _ => JobStatus(job) };
         };
         queue.CellPainting += PaintQueueStatus;
+        queue.CellMouseClick += (_, e) =>
+        {
+            if (e.Button == MouseButtons.Left && e.ColumnIndex == 2 &&
+                (uint)e.RowIndex < (uint)jobs.Count && jobs[e.RowIndex].State == JobState.Failed)
+                ShowActivity(jobs[e.RowIndex]);
+        };
         AttachMediaInspection();
         queue.CellToolTipTextNeeded += (_, e) =>
         {
@@ -979,7 +984,7 @@ internal sealed class MainWindow : Form
         operation = cancellation;
         int complete = 0, failed = 0;
         RefreshButtons();
-        outputTimer.Start();
+        var ui = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
         try
         {
             await DownloadQueue.RunAsync(jobs, settings.DownloadLimit(), job =>
@@ -988,7 +993,11 @@ internal sealed class MainWindow : Form
                     (Tools.YouTubeVideoId(job.Uri) is string id && Tools.YouTubeVideoId(other.Uri) == id)),
                 async job =>
             {
-                var output = new MessageBuffer();
+                var output = new MessageBuffer(() => ui.Post(_ =>
+                {
+                    if (operation == cancellation && active.ContainsKey(job) && !outputTimer.Enabled)
+                        outputTimer.Start();
+                }, null));
                 active.Add(job, output);
                 job.Detail = "Reading the link…";
                 job.ClearActivity();
@@ -1078,6 +1087,7 @@ internal sealed class MainWindow : Form
                 finally
                 {
                     active.Remove(job);
+                    if (active.Count == 0) outputTimer.Stop();
                     ChangedJob(job);
                     if (job.Options.Engine == DownloadEngine.Live && !job.Options.WatchLive)
                         SaveRecordingHistory();
@@ -1095,7 +1105,7 @@ internal sealed class MainWindow : Form
             else if (missing.Length > 0)
                 Say($"Some links are waiting for {string.Join(", ", missing)}. Open Tool paths.", bad: true);
             else
-                Say($"{complete} finished{(failed > 0 ? $" · {failed} failed. Select a failed row and open Activity." : ".")}", failed > 0);
+                Say($"{complete} finished{(failed > 0 ? $" · {failed} failed. Click Failed ⓘ for details." : ".")}", failed > 0);
         }
         finally
         {
@@ -1156,9 +1166,11 @@ internal sealed class MainWindow : Form
 
     private static string JobStatus(DownloadJob job) => job.State switch
     {
+        JobState.Queued when Tools.IsDisabled(Tools.Label(job.Options.Engine)) => "Tool disabled",
         JobState.Queued when !Tools.IsReady(job.Options.Engine) => "Tool missing",
         JobState.Downloading when job.Options.Engine == DownloadEngine.Live => job.Options.WatchLive ? "Playing in VLC" : "Recording",
         JobState.Downloading when job.Percent > 0 => $"{job.Percent}%",
+        JobState.Failed => "Failed  ⓘ",
         _ => job.State.ToString()
     };
 
@@ -1194,7 +1206,7 @@ internal sealed class MainWindow : Form
         findStreams.Enabled = watch.Enabled = readyToStart && hasInput;
         streamQuality.Enabled = streamLookup is null;
         add.Enabled = hasInput && streamLookup is null;
-        settingsMenu.Enabled = updates.Enabled = idle;
+        settingsMenu.Enabled = updates.Enabled = readyToStart;
         start.Enabled = readyToStart && jobs.Any(job => job.State == JobState.Queued && Tools.IsReady(job.Options.Engine));
         stop.Enabled = !idle && operation?.IsCancellationRequested == false;
         if (Selected is DownloadJob selected)
@@ -1219,6 +1231,14 @@ internal sealed class MainWindow : Form
         string log = string.Join("\n", job.Activity).ToLowerInvariant();
         if (log.Contains("'--print' is not a valid url") || (log.Contains("after_move:desktop_song|") && log.Contains("not a valid url")))
             return "The app passed a download option as a link. Check your folder for saved audio and update the app before retrying.";
+        if (log.Contains("unsupported url"))
+            return "This downloader doesn't support the link. Check the URL or choose another source.";
+        if (log.Contains("requested format is not available"))
+            return "The requested format isn't available. Try Best video or a lower resolution.";
+        if (log.Contains("no space left") || log.Contains("not enough space"))
+            return "The drive is full. Free up space or choose another save folder.";
+        if (log.Contains("video unavailable") || log.Contains("video has been removed"))
+            return "The video is unavailable. Check whether it still plays in your browser.";
         if (log.Contains("429") || log.Contains("rate limit") || log.Contains("too many requests"))
             return "The service is limiting requests. Wait before retrying.";
         if (log.Contains("ffmpeg not found") || log.Contains("ffprobe and ffmpeg not found") || log.Contains("ffmpeg is not installed"))
@@ -1235,14 +1255,17 @@ internal sealed class MainWindow : Form
             return "No matching audio was found. Try another audio provider in Download options.";
         if (job.Options.Engine == DownloadEngine.Music && (log.Contains("403") || log.Contains("401")))
             return "A music service refused access. Check that the link is public and update spotDL.";
+        if (log.Contains("http error 403") || log.Contains("403 forbidden"))
+            return "The service refused access (403). Check the link in your browser and update the downloader.";
         return job.Options.Playlist
             ? "Some playlist entries may be unavailable. Check the saved files and Activity before retrying."
             : $"{Tools.Label(job.Options.Engine)} failed (code {code}). Open Activity for technical details.";
     }
 
-    private void ShowActivity()
+    private void ShowActivity(DownloadJob? job = null)
     {
-        if (Selected is not DownloadJob job)
+        job ??= Selected;
+        if (job is null)
             return;
         string activity = string.Join(Environment.NewLine, job.Activity);
         using var viewer = new Form { Text = "Download activity", ClientSize = new Size(620, 340),
@@ -1315,15 +1338,16 @@ internal sealed class MainWindow : Form
     {
         RememberFormat();
         settings = settings with { Folder = folder.Text, Engine = (int)currentEngine, Mode = mode.SelectedIndex,
-            Profiles = profiles, EnginePaths = Tools.LinkedPaths() };
+            Profiles = profiles, EnginePaths = Tools.LinkedPaths(), DisabledTools = Tools.DisabledNames() };
         settings.Save();
     }
 }
 
-internal sealed class MessageBuffer
+internal sealed class MessageBuffer(Action? onPending = null)
 {
     private readonly Queue<string> log = new(16);
     private string? title, path, progress, id;
+    private bool pending;
 
     internal void Add(string line)
     {
@@ -1343,7 +1367,10 @@ internal sealed class MessageBuffer
                     log.Dequeue();
                 log.Enqueue(line.Length <= 600 ? line : line[..600]);
             }
+            if (pending) return;
+            pending = true;
         }
+        onPending?.Invoke();
     }
 
     internal (string? Title, string? Path, string? Progress, string? Id, string[] Log) Take()
@@ -1352,6 +1379,7 @@ internal sealed class MessageBuffer
         {
             var messages = (title, path, progress, id, log.ToArray());
             title = path = progress = id = null;
+            pending = false;
             log.Clear();
             return messages;
         }
