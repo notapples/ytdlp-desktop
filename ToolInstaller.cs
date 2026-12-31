@@ -88,6 +88,51 @@ internal static class ToolInstaller
         foreach (string name in missing) Tools.Enable(name);
     }
 
+    internal static Package? PackageFor(string name) =>
+        Packages.SingleOrDefault(p => p.Names.Contains(name, StringComparer.OrdinalIgnoreCase));
+
+    internal static string ManagedPath(string name) =>
+        name.Equals("Streamlink", StringComparison.OrdinalIgnoreCase)
+            ? Path.Combine(Tools.InstallDirectory, "streamlink", "bin", "streamlink.exe")
+            : Path.Combine(Tools.InstallDirectory, name.ToLowerInvariant() + ".exe");
+
+    // A row action only replaces the selected tool, even for the shared FFmpeg archive.
+    internal static async Task<bool> InstallOrUpdateAsync(string name, CancellationToken cancellation)
+    {
+        var package = PackageFor(name) ?? throw new ArgumentException("Unknown tool.", nameof(name));
+        string target = ManagedPath(name);
+        bool disabled = Tools.IsDisabled(name);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        timeout.CancelAfter(TimeSpan.FromMinutes(10));
+        var token = timeout.Token;
+        var (url, filename, digest, size) = await ResolveAsync(package, token);
+        bool current = false;
+        if (File.Exists(target))
+        {
+            if (package == Stream)
+            {
+                string marker = Path.Combine(Tools.InstallDirectory, "streamlink", ".package-sha256");
+                current = File.Exists(marker) && await File.ReadAllTextAsync(marker, token) == digest;
+            }
+            else
+            {
+                if (ManagedFile(name) is null)
+                    throw new IOException("Cannot update a redirected tool path.");
+                if (filename.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    await using var file = File.OpenRead(target);
+                    current = Convert.ToHexString(await SHA256.HashDataAsync(file, token))
+                        .Equals(digest[7..], StringComparison.OrdinalIgnoreCase);
+                }
+            }
+        }
+        if (!current)
+            current = !await InstallFilesAsync([name.ToLowerInvariant()], url, filename, digest, size, token, replace: true);
+        Tools.Link(name, target);
+        if (disabled) Tools.Disable(name);
+        return !current;
+    }
+
     private static async Task<(string, string, string, long)> ResolveAsync(Package package, CancellationToken token)
     {
         if (package.Url is string pinned && package.Sha256 is string sha)
@@ -108,8 +153,8 @@ internal static class ToolInstaller
         return (url, filename, digest, size);
     }
 
-    private static async Task InstallFilesAsync(string[] missing, string url, string filename,
-        string digest, long size, CancellationToken token)
+    private static async Task<bool> InstallFilesAsync(string[] missing, string url, string filename,
+        string digest, long size, CancellationToken token, bool replace = false)
     {
         string folder = Directory.CreateDirectory(Tools.InstallDirectory).FullName;
         string stage = Directory.CreateDirectory(Path.Combine(folder, ".setup-" + Guid.NewGuid().ToString("N"))).FullName;
@@ -146,8 +191,8 @@ internal static class ToolInstaller
 
             if (filename == Stream.Asset)
             {
-                await Task.Run(() => InstallPortable(download, stage, folder, token), token);
-                return;
+                await Task.Run(() => InstallPortable(download, stage, folder, token, replace), token);
+                return true;
             }
 
             if (filename.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
@@ -167,9 +212,20 @@ internal static class ToolInstaller
             else
                 File.Move(download, Path.Combine(stage, filename));
 
+            if (replace && missing.Length == 1 && ManagedFile(missing[0]) is string installed
+                && filename.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+            {
+                await using var oldFile = File.OpenRead(installed);
+                await using var newFile = File.OpenRead(Path.Combine(stage, missing[0] + ".exe"));
+                if (oldFile.Length == newFile.Length &&
+                    (await SHA256.HashDataAsync(oldFile, token)).SequenceEqual(await SHA256.HashDataAsync(newFile, token)))
+                    return false;
+            }
+
             token.ThrowIfCancellationRequested();
             foreach (string name in missing)
-                File.Move(Path.Combine(stage, name + ".exe"), Path.Combine(folder, name + ".exe"));
+                File.Move(Path.Combine(stage, name + ".exe"), Path.Combine(folder, name + ".exe"), overwrite: replace);
+            return true;
         }
         finally
         {
@@ -180,7 +236,7 @@ internal static class ToolInstaller
     }
 
     // Keep embedded Python and libraries together. Publish only the complete verified tree.
-    internal static void InstallPortable(string download, string stage, string folder, CancellationToken token)
+    internal static void InstallPortable(string download, string stage, string folder, CancellationToken token, bool replace = false)
     {
         using var archive = ZipFile.OpenRead(download);
         long remaining = 768L * 1024 * 1024;
@@ -198,6 +254,27 @@ internal static class ToolInstaller
         if (!exe.Exists || exe.Length == 0)
             throw new IOException("Missing portable Streamlink executable.");
         token.ThrowIfCancellationRequested();
-        Directory.Move(root, Path.Combine(folder, "streamlink"));
+        File.WriteAllText(Path.Combine(root, ".package-sha256"), "sha256:" + Stream.Sha256);
+        string destination = Path.Combine(folder, "streamlink");
+        if (!replace || !Directory.Exists(destination))
+        {
+            Directory.Move(root, destination);
+            return;
+        }
+
+        if (File.GetAttributes(destination).HasFlag(FileAttributes.ReparsePoint)
+            || !File.Exists(Path.Combine(destination, "bin", "streamlink.exe")))
+            throw new IOException("Unexpected Streamlink folder. Check the tool path and try again.");
+        // Keep the backup outside stage so a failed rollback never deletes it.
+        string backup = destination + ".old-" + Guid.NewGuid().ToString("N");
+        Directory.Move(destination, backup);
+        try { Directory.Move(root, destination); }
+        catch
+        {
+            Directory.Move(backup, destination);
+            throw;
+        }
+        try { Directory.Delete(backup, recursive: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 }

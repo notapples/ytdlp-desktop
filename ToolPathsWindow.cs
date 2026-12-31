@@ -4,6 +4,10 @@ internal sealed class ToolPathsWindow : Form
 {
     private readonly CancellationTokenSource lifetime = new();
 
+    private const string CheckingVersion = "Checking Streamlink version…";
+    private CancellationTokenSource? active;
+    private readonly Button done = Ui.Button("Done", primary: true);
+
     internal ToolPathsWindow()
     {
         Ui.Style(this);
@@ -14,7 +18,7 @@ internal sealed class ToolPathsWindow : Form
         ShowInTaskbar = false;
         MinimizeBox = false;
         Tools.RefreshDiscovery();
-        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16), ColumnCount = 6,
+        var table = new TableLayoutPanel { Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(16), ColumnCount = 7,
             RowCount = Tools.ToolNames.Length + 4 };
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -22,13 +26,14 @@ internal sealed class ToolPathsWindow : Form
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var heading = Ui.Label("Installed executables");
         heading.Font = new Font(Font.FontFamily, 15, FontStyle.Bold);
         table.Controls.Add(heading, 0, 0);
-        table.SetColumnSpan(heading, 6);
+        table.SetColumnSpan(heading, 7);
         var help = Ui.Label("Auto finds tools again. Disable stops this app using a tool. Delete removes only an app-installed executable.", muted: true);
         table.Controls.Add(help, 0, 1);
-        table.SetColumnSpan(help, 6);
+        table.SetColumnSpan(help, 7);
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         help.Margin = new Padding(3, 6, 3, 12);
@@ -43,17 +48,29 @@ internal sealed class ToolPathsWindow : Form
         version.Margin = new Padding(3, 10, 3, 6);
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         table.Controls.Add(version, 0, footer);
-        table.SetColumnSpan(version, 6);
-        var done = Ui.Button("Done", primary: true);
+        table.SetColumnSpan(version, 7);
         done.Anchor = AnchorStyles.Right;
-        done.DialogResult = DialogResult.OK;
-        table.Controls.Add(done, 5, footer + 1);
+        done.Click += (_, _) =>
+        {
+            if (active is null) DialogResult = DialogResult.OK;
+            else active.Cancel();
+        };
+        FormClosing += (_, e) =>
+        {
+            if (active is null) return;
+            e.Cancel = true;
+            active.Cancel();
+        };
+        table.Controls.Add(done, 6, footer + 1);
         AcceptButton = CancelButton = done;
+        done.DialogResult = DialogResult.None;
         Controls.Add(table);
         Shown += async (_, _) => await UpdateVersionAsync(version);
         FormClosed += (_, _) => lifetime.Cancel();
         Disposed += (_, _) => lifetime.Dispose();
     }
+
+    private readonly List<Action> refreshRows = new();
 
     private void AddTool(TableLayoutPanel table, int row, string name, Label version)
     {
@@ -61,14 +78,18 @@ internal sealed class ToolPathsWindow : Form
         var path = Ui.Input($"{name} executable path");
         path.ReadOnly = true;
         path.Anchor = AnchorStyles.Left | AnchorStyles.Right;
+        var action = Ui.Button("Install");
+        path.MinimumSize = new Size(125, 0);
+        action.Anchor = AnchorStyles.Left;
+        table.Controls.Add(action, 2, row);
         var browse = Ui.Button("Browse…");
         var reset = Ui.Button("Auto");
         var toggle = Ui.Button("Disable");
         var delete = Ui.Button("Delete…");
         toggle.Anchor = delete.Anchor = AnchorStyles.Left;
         delete.AccessibleName = $"Delete app-installed {name}";
-        table.Controls.Add(toggle, 4, row);
-        table.Controls.Add(delete, 5, row);
+        table.Controls.Add(toggle, 5, row);
+        table.Controls.Add(delete, 6, row);
         label.Margin = new Padding(3, 0, 14, 0);
         browse.Anchor = reset.Anchor = AnchorStyles.Left;
         browse.Margin = reset.Margin = new Padding(4, 6, 4, 6);
@@ -76,13 +97,16 @@ internal sealed class ToolPathsWindow : Form
         reset.AccessibleName = $"Automatically find {name}";
         table.Controls.Add(label, 0, row);
         table.Controls.Add(path, 1, row);
-        table.Controls.Add(browse, 2, row);
-        table.Controls.Add(reset, 3, row);
+        table.Controls.Add(browse, 3, row);
+        table.Controls.Add(reset, 4, row);
 
         void Update()
         {
             string? current = Tools.FindInstalled(name);
             bool disabled = Tools.IsDisabled(name);
+            action.Text = current is null ? "Install" : "Update";
+            if (ToolInstaller.PackageFor(name) is null) action.Text += "…";
+            action.AccessibleName = $"{action.Text} {name}";
             toggle.Text = disabled ? "Enable" : "Disable";
             toggle.AccessibleName = $"{toggle.Text} {name}";
             toggle.Enabled = disabled || current is not null;
@@ -92,6 +116,71 @@ internal sealed class ToolPathsWindow : Form
             reset.Enabled = Tools.IsLinked(name);
         }
 
+        action.Click += async (_, _) =>
+        {
+            if (active is not null) return;
+            Tools.RefreshDiscovery();
+            Update();
+            string? current = Tools.FindInstalled(name);
+            if (ToolInstaller.PackageFor(name) is not { } package)
+            {
+                string url = name switch
+                {
+                    "VLC" => "https://www.videolan.org/vlc/download-windows.html",
+                    "gallery-dl" => "https://codeberg.org/mikf/gallery-dl/releases",
+                    _ => throw new InvalidOperationException()
+                };
+                try
+                {
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                    version.Text = $"Finish installing {name} in your browser, then use Browse to select it.";
+                }
+                catch (System.ComponentModel.Win32Exception error)
+                {
+                    MessageBox.Show(this, error.Message, "Could not open download page");
+                }
+                return;
+            }
+
+            bool external = current != null && !current.Equals(ToolInstaller.ManagedPath(name), StringComparison.OrdinalIgnoreCase);
+            string source = package.Optional ? "the version supported by this app" : "the latest release";
+            string prompt = $"Download {name} from {package.Repository} and use {source}?";
+            if (external)
+                prompt += $"\n\nThis app will switch to its own copy. Your existing file will stay here:\n{current}";
+            if (MessageBox.Show(this, prompt, action.AccessibleName, MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Information) != DialogResult.OK) return;
+
+            using var operation = new CancellationTokenSource();
+            active = operation;
+            foreach (var button in table.Controls.OfType<Button>().Where(b => b != done))
+                button.Enabled = false;
+            done.Text = "Cancel";
+            version.Text = $"Checking and downloading {name}…";
+            try
+            {
+                bool changed = await ToolInstaller.InstallOrUpdateAsync(name, operation.Token);
+                version.Text = changed ? $"{name} {(current is null ? "installed" : "updated")}."
+                    : $"{name} is already at the supported version.";
+                if (external) version.Text += " Using the app’s copy.";
+                if (Tools.IsDisabled(name)) version.Text += " Still disabled.";
+            }
+            catch (OperationCanceledException)
+            {
+                version.Text = operation.IsCancellationRequested ? "Download canceled." : "Download timed out.";
+            }
+            catch (Exception error)
+            {
+                version.Text = $"Could not install {name}.";
+                MessageBox.Show(this, error.Message, version.Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            finally
+            {
+                active = null;
+                done.Text = "Done";
+                foreach (var refresh in refreshRows) refresh();
+            }
+        };
+        refreshRows.Add(() => { action.Enabled = browse.Enabled = true; Update(); });
         toggle.Click += async (_, _) =>
         {
             if (Tools.IsDisabled(name)) Tools.Enable(name);
@@ -149,7 +238,7 @@ internal sealed class ToolPathsWindow : Form
     private async Task UpdateVersionAsync(Label label)
     {
         string? executable = Tools.Executable(DownloadEngine.Live);
-        label.Text = executable is null ? "Streamlink is optional and was not found." : "Checking Streamlink version…";
+        label.Text = executable is null ? "Streamlink is optional and was not found." : CheckingVersion;
         if (executable is null)
             return;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -164,7 +253,7 @@ internal sealed class ToolPathsWindow : Form
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException
             or System.ComponentModel.Win32Exception or OperationCanceledException) { }
-        if (!IsDisposed && executable == Tools.Executable(DownloadEngine.Live))
+        if (!IsDisposed && active is null && label.Text == CheckingVersion && executable == Tools.Executable(DownloadEngine.Live))
             label.Text = version is null ? "Streamlink was found, but its version check failed." : $"Available · {version}";
     }
 }
