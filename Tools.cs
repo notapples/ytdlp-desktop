@@ -200,10 +200,12 @@ internal static class Tools
     internal static bool IsYouTube(Uri uri) => uri.Host is "youtube.com" or "youtu.be"
         || uri.Host.EndsWith(".youtube.com", StringComparison.OrdinalIgnoreCase);
 
-    internal static bool IsPlaylist(Uri uri) => IsYouTube(uri) &&
-        uri.Query.TrimStart('?').Split('&').Any(field => field.StartsWith("list=", StringComparison.Ordinal)
+    internal static bool IsPlaylist(Uri uri) => PlaylistId(uri) is not null;
+
+    internal static string? PlaylistId(Uri uri) => !IsYouTube(uri) ? null :
+        uri.Query.TrimStart('?').Split('&').FirstOrDefault(field => field.StartsWith("list=", StringComparison.Ordinal)
             && field.Length > 5 && (uri.AbsolutePath.TrimEnd('/') == "/playlist"
-                || !field.StartsWith("list=RD", StringComparison.Ordinal)));
+                || !field.StartsWith("list=RD", StringComparison.Ordinal)))?[5..];
 
     internal static async Task FinishSongAsync(string json, DownloadOptions options, Action<string> report,
         CancellationToken token)

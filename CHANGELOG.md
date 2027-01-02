@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.17
+
+- Paste a previously downloaded link to see a warning. Skip repeats or download them again, including in a batch.
+- Clear completed keeps your download history. Use Settings → Clear download history to forget links without deleting files.
+- Restoring from the taskbar keeps the window layout in place and reduces flicker.
+
 ## 0.7.16
 
 - Open Settings → Tool paths to install a missing tool or update an installed one right beside its path.

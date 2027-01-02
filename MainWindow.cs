@@ -47,6 +47,8 @@ internal sealed class MainWindow : Form
     private Control? liveQualityField;
     private CancellationTokenSource? streamLookup;
     private readonly RecordingHistory recordingHistory = new(Path.Combine(Tools.DataDirectory, "recordings.json"));
+    private readonly DownloadHistory downloadHistory = new(Tools.DataDirectory);
+    private readonly Label linkHint = Ui.Label("", muted: true);
     private readonly Label formatLabel = Ui.Label("Format");
     private readonly Label qualityLabel = Ui.Label("Resolution");
     private readonly TextBox folder = Ui.Input("Save folder");
@@ -97,6 +99,25 @@ internal sealed class MainWindow : Form
     private sealed class QueueGrid : DataGridView
     {
         public QueueGrid() => DoubleBuffered = true;
+    }
+
+    // Windows temporarily gives a minimized form a zero-sized client area.
+    // Keep the existing layout until the final restore bounds are available.
+    private bool layoutPaused;
+
+    protected override void OnResize(EventArgs e)
+    {
+        if (WindowState == FormWindowState.Minimized && !layoutPaused)
+        {
+            SuspendLayout();
+            layoutPaused = true;
+        }
+        base.OnResize(e);
+        if (layoutPaused && WindowState != FormWindowState.Minimized)
+        {
+            layoutPaused = false;
+            ResumeLayout(true);
+        }
     }
 
     internal MainWindow()
@@ -150,6 +171,7 @@ internal sealed class MainWindow : Form
         body.ResumeLayout(false);
         layout.ResumeLayout(true);
 
+        folder.TextChanged += (_, _) => UpdateLinkHint();
         links.TextChanged += (_, _) =>
         {
             streamLookup?.Cancel();
@@ -324,6 +346,20 @@ internal sealed class MainWindow : Form
             using var dialog = new EngineWindow(currentEngine, folder.Text);
             dialog.ShowDialog(this);
         });
+        menu.Items.Add("Clear download history…", null, (_, _) =>
+        {
+            if (MessageBox.Show(this, "Forget previously downloaded links? Your files and queue will stay intact.",
+                "Clear download history", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            try
+            {
+                downloadHistory.Clear();
+                UpdateLinkHint();
+                Say("Download history cleared.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { Say("Could not clear download history.", bad: true); }
+        });
         menu.Items.Add("Update history", null, (_, _) => HistoryWindow.Open(this));
         foreach (ToolStripItem item in menu.Items)
             item.Padding = new Padding(10, 7, 10, 7);
@@ -414,7 +450,11 @@ internal sealed class MainWindow : Form
         var footer = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, Margin = Padding.Empty };
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        footer.Controls.Add(Ui.Label("Enter to start · Shift + Enter for a new line", muted: true), 0, 0);
+        linkHint.AutoSize = false;
+        linkHint.Dock = DockStyle.Fill;
+        linkHint.TextAlign = ContentAlignment.MiddleLeft;
+        linkHint.AutoEllipsis = true;
+        footer.Controls.Add(linkHint, 0, 0);
         paste.Margin = Padding.Empty;
         var preview = Ui.Button("Preview discography");
         preview.Margin = new Padding(0, 0, 8, 0);
@@ -565,9 +605,15 @@ internal sealed class MainWindow : Form
 
     private static TableLayoutPanel Card(int rows, Padding? margin = null)
     {
-        var card = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.Transparent, ColumnCount = 1, RowCount = rows,
+        var card = new MainLayout { Dock = DockStyle.Fill, BackColor = Ui.Surface, ColumnCount = 1, RowCount = rows,
             Padding = new Padding(18, 12, 18, 10), Margin = margin ?? new Padding(0, 0, 0, 14) };
-        card.Paint += (_, e) => Ui.Rounded(e.Graphics, card.ClientRectangle, card.DeviceDpi * 16 / 96, Ui.Surface, Ui.Line);
+        // An opaque surface keeps each nested label and button from repainting
+        // the entire rounded card through its transparent parent chain.
+        card.Paint += (_, e) =>
+        {
+            e.Graphics.Clear(Ui.Base);
+            Ui.Rounded(e.Graphics, card.ClientRectangle, card.DeviceDpi * 16 / 96, Ui.Surface, Ui.Line);
+        };
         card.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         return card;
     }
@@ -718,6 +764,7 @@ internal sealed class MainWindow : Form
             currentEngine = next;
             SetFormatControls();
         }
+        UpdateLinkHint();
         if (operation is null)
             Say(Tools.IsReady(currentEngine)
                 ? (mode.SelectedIndex == 0 ? "Automatic format uses MP3 for Spotify and MP4 for other links." : $"Ready to use {Tools.Label(currentEngine)}.")
@@ -891,6 +938,45 @@ internal sealed class MainWindow : Form
         await RunQueueAsync(job);
     }
 
+    private HashSet<string> PreviousDownloads(string[] entries)
+    {
+        var matches = new HashSet<string>(StringComparer.Ordinal);
+        if (currentEngine == DownloadEngine.Live) return matches;
+        foreach (string entry in entries)
+            if (TryLink(entry, out Uri? url) && downloadHistory.Contains(url!, folder.Text))
+                matches.Add(entry);
+        return matches;
+    }
+
+    private void UpdateLinkHint()
+    {
+        var entries = Entries();
+        var matches = PreviousDownloads(entries);
+        int count = entries.Count(matches.Contains);
+        linkHint.ForeColor = count > 0 ? Color.FromArgb(255, 207, 115) : downloadHistory.StorageError ? Ui.Error : Ui.Muted;
+        linkHint.Text = count > 0
+            ? entries.Length == 1 ? "Already downloaded" : $"{count} of {entries.Length} already downloaded"
+            : downloadHistory.StorageError ? "Download history unavailable on disk"
+            : "Enter to start · Shift + Enter for a new line";
+    }
+
+    private TaskDialogButton ConfirmRepeats(string[] entries, HashSet<string> matches, TaskDialogButton skip, TaskDialogButton again)
+    {
+        int count = entries.Count(matches.Contains);
+        string examples = string.Join(Environment.NewLine, matches.Take(4).Select(s => s.Length > 90 ? s[..87] + "…" : s));
+        if (matches.Count > 4) examples += $"{Environment.NewLine}… and {matches.Count - 4} more";
+        return TaskDialog.ShowDialog(this, new TaskDialogPage
+        {
+            Caption = "yt-dlp Desktop",
+            Heading = count == 1 ? "Already downloaded this link" : $"{count} links already downloaded",
+            Text = examples + Environment.NewLine + Environment.NewLine +
+                "History includes other formats and clips. Files may have been moved or deleted.",
+            Buttons = { skip, again, TaskDialogButton.Cancel },
+            DefaultButton = skip,
+            AllowCancel = true
+        });
+    }
+
     private async Task AddAndMaybeStartAsync(bool runNow)
     {
         if (runNow && (operation is not null || streamLookup is not null))
@@ -904,9 +990,24 @@ internal sealed class MainWindow : Form
         bool cancelled = false;
         int added = 0, duplicate = 0;
         string[] entries = Entries();
+        var matches = PreviousDownloads(entries);
+        int skipped = 0;
+        if (matches.Count > 0)
+        {
+            var skip = new TaskDialogButton(entries.Length == 1 ? "Skip" : "Skip repeats");
+            var again = new TaskDialogButton(runNow ? "Download again" : "Queue again");
+            var choice = ConfirmRepeats(entries, matches, skip, again);
+            if (choice == again) matches.Clear();
+            else if (choice != skip) return;
+        }
         for (int index = 0; index < entries.Length; index++)
         {
             string entry = entries[index];
+            if (matches.Contains(entry))
+            {
+                skipped++;
+                continue;
+            }
             if (!TryLink(entry, out Uri? url))
             {
                 invalid.Add(entry);
@@ -967,6 +1068,8 @@ internal sealed class MainWindow : Form
         links.Text = string.Join(Environment.NewLine, invalid.Concat(remaining));
         RefreshQueue();
         string feedback = $"{added} added";
+        if (skipped > 0)
+            feedback += $" · {skipped} previously downloaded";
         if (duplicate > 0)
             feedback += $" · {duplicate} already queued";
         if (invalid.Count > 0)
@@ -1058,6 +1161,8 @@ internal sealed class MainWindow : Form
                             job.Percent = 100;
                             job.Detail = tagNote ?? (job.FilePath is string path ? Path.GetFileName(path) : "Saved in the selected folder.");
                             job.FinishActivity();
+                            downloadHistory.Record(job);
+                            UpdateLinkHint();
                             complete++;
                         }
                         else

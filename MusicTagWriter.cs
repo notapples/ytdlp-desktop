@@ -77,10 +77,14 @@ internal static class MusicTagWriter
     private static string IndexPath(string folder, string extension, string mediaId, string? indexFolder)
     {
         indexFolder ??= Path.Combine(Tools.DataDirectory, "tagged-audio");
+        return Path.Combine(indexFolder, IndexKey(folder, extension, mediaId) + ".json");
+    }
+
+    internal static string IndexKey(string folder, string extension, string mediaId)
+    {
         string canonicalFolder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)).ToUpperInvariant();
-        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
             $"{canonicalFolder}\n{extension.ToLowerInvariant()}\n{mediaId}")));
-        return Path.Combine(indexFolder, key + ".json");
     }
 
     private static void RememberAudio(string file, string index)

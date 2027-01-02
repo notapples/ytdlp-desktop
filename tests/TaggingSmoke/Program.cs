@@ -17,6 +17,7 @@ if (args.Contains("--play-and-exit") && Environment.GetEnvironmentVariable("YTDL
 
 if (!args.Contains("--streamlink"))
 {
+    HistorySmoke.Verify();
     ClipSmoke.Verify();
     UpdateSmoke.Verify();
     var releases = ReleaseHistory.Read();

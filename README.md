@@ -48,6 +48,14 @@ Preview requests metadata through spotDL without downloading audio. Results depe
 
 **Settings → Tool paths** shows detected executables for yt-dlp, spotDL, gallery-dl, FFmpeg, FFprobe, and Deno. Browse to a missing executable, or keep it on PATH or beside the app.
 
+## Previously downloaded links
+
+When you paste a link, **Already downloaded** appears if it matches a successful download. Choose **Skip repeats** to keep only new links in a batch, or choose **Download again** to include repeats. **Cancel** leaves the input and queue unchanged. The warning applies across formats and clips, even if you moved or deleted the file.
+
+The app recognizes common YouTube share, watch, Shorts and music links by video ID. Playlist links are tracked separately by playlist ID. Spotify share links use the Spotify item ID and type. For other sites, use the original URL. Failed or stopped jobs and live streams are excluded.
+
+History stays on this PC in `%LOCALAPPDATA%\YtDlpDesktop\download-history.txt` as fingerprints. Versions before 0.7.17 only have partial coverage through the tagged YouTube audio index, which requires the same save folder. **Clear completed** removes queue rows. **Settings → Clear download history** forgets links and leaves files and tag settings intact.
+
 ## Save part of a video
 
 Paste a video link and click **Clip…** beside **Add to queue**. Choose **Use clip** to keep just the first minute, or enter your own start and end times in seconds, M:SS, or H:MM:SS. Click **Download now** or **Add to queue**. Choose **Full length** to clear a selection.

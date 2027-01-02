@@ -212,7 +212,7 @@ internal static class Ui
     internal static Control LinkField(TextBox input)
     {
         var frame = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1,
-            BackColor = Color.Transparent, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(14, 12, 14, 10) };
+            BackColor = Surface, Margin = new Padding(0, 0, 0, 8), Padding = new Padding(14, 12, 14, 10) };
         frame.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         frame.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         input.BorderStyle = BorderStyle.None;
