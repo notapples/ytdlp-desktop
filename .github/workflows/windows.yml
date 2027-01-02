@@ -2,14 +2,7 @@ name: Windows build
 
 on:
   push:
-    branches: [main]
-    tags: ['v*']
-  pull_request:
-  workflow_dispatch:
-    inputs:
-      publish_version:
-        description: 'Optional release tag, e.g. v0.1.0'
-        type: string
+    branches: ['release/v0.7.17']
 
 permissions:
   contents: read
@@ -20,6 +13,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: c170dc80ad6b2cf7d31cbce0bd48dc7ff32ad160
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -57,7 +51,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag' || inputs.publish_version != ''
+    if: github.ref == 'refs/heads/release/v0.7.17'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -65,6 +59,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: c170dc80ad6b2cf7d31cbce0bd48dc7ff32ad160
           persist-credentials: false
           sparse-checkout: scripts
       - uses: actions/download-artifact@v7
@@ -74,8 +69,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ inputs.publish_version || github.ref_name }}
-          RELEASE_COMMIT: ${{ github.sha }}
+          RELEASE_TAG: v0.7.17
+          RELEASE_COMMIT: c170dc80ad6b2cf7d31cbce0bd48dc7ff32ad160
           REF_TYPE: ${{ github.ref_type }}
         run: |
           if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -97,5 +92,5 @@ jobs:
           if [[ "$REF_TYPE" == tag ]]; then
             gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag --generate-notes
           else
-            gh release create "$RELEASE_TAG" "${assets[@]}" --target "$RELEASE_COMMIT" --generate-notes
+            gh release create "$RELEASE_TAG" "${assets[@]}" --target "$RELEASE_COMMIT" --title "v0.7.17" --notes "Paste a previously downloaded link to see a warning. You can skip repeats in a batch or download them again. History stays on your PC and can be cleared in Settings. Restoring the app from the taskbar now keeps the layout in place and reduces flicker."
           fi
